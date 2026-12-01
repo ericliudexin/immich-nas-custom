@@ -631,7 +631,7 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     }
 
     case SmartAlbumRepository: {
-      return new SmartAlbumRepository(db, new AlbumRepository(db)) as InstanceType<T>;
+      return automock(SmartAlbumRepository);
     }
 
     case DatabaseRepository: {
