@@ -18,7 +18,7 @@ import { UserFindOptions } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
 import { findOrFail } from 'src/utils/misc.js';
-import { validateAbsoluteDir } from 'src/utils/path.js';
+import { uploadRootUpdate } from 'src/services/shared/upload-root.js';
 import { getPreferences, getPreferencesPartial, mergePreferences } from 'src/utils/preferences.js';
 
 @Injectable()
@@ -38,15 +38,8 @@ export class UserAdminService extends BaseService {
       throw new BadRequestException('password is required');
     }
 
-    if (userDto.uploadRoot === '') {
-      userDto.uploadRoot = null;
-    }
-
-    if (userDto.uploadRoot) {
-      await this.validateUploadRoot(userDto.uploadRoot);
-    }
-
-    const user = await this.createUser(userDto);
+    const root = await uploadRootUpdate(userDto.uploadRoot, undefined, this.storageRepository);
+    const user = await this.createUser({ ...userDto, ...root });
 
     await this.eventRepository.emit('UserSignup', {
       notify: !!notify,
@@ -88,11 +81,7 @@ export class UserAdminService extends BaseService {
       }
     }
 
-    const nextUploadRoot = uploadRoot === '' ? null : uploadRoot;
-    const uploadRootChanged = nextUploadRoot !== undefined && nextUploadRoot !== user.uploadRoot;
-    if (uploadRootChanged && nextUploadRoot !== null) {
-      await this.validateUploadRoot(nextUploadRoot);
-    }
+    const root = await uploadRootUpdate(uploadRoot, user.uploadRoot, this.storageRepository);
 
     if (dto.password) {
       dto.password = await this.cryptoRepository.hashBcrypt(dto.password, SALT_ROUNDS);
@@ -106,7 +95,7 @@ export class UserAdminService extends BaseService {
       dto.storageLabel = null;
     }
 
-    const update = { ...dto, ...(uploadRootChanged ? { uploadRoot: nextUploadRoot } : {}), updatedAt: new Date() };
+    const update = { ...dto, ...root, updatedAt: new Date() };
     if (dto.excludeFromMl === true) {
       const { user: updatedUser, thumbnails } = await this.databaseRepository.withLock(
         DatabaseLock.UserMlResults,
@@ -183,18 +172,6 @@ export class UserAdminService extends BaseService {
     });
 
     return mapPreferences(newPreferences);
-  }
-
-  private async validateUploadRoot(uploadRoot: string): Promise<void> {
-    const validation = await validateAbsoluteDir({
-      path: uploadRoot,
-      storageRepository: this.storageRepository,
-      requireWrite: true,
-    });
-
-    if (!validation.isValid) {
-      throw new BadRequestException(`Invalid upload root: ${validation.message}`);
-    }
   }
 
   private findOrFail(id: string, options: UserFindOptions) {

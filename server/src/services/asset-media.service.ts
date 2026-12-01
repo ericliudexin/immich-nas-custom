@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import sanitize from 'sanitize-filename';
-import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset, AuthSharedLink } from 'src/database.js';
 import {
   AssetBulkUploadCheckResponseDto,
@@ -25,7 +24,6 @@ import {
   ChecksumAlgorithm,
   JobName,
   Permission,
-  StorageFolder,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
@@ -34,7 +32,7 @@ import { onBeforeLink } from 'src/utils/asset.util.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import { ImmichFileResponse, getFileNameWithoutExtension, getFilenameExtension } from 'src/utils/file.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { validateAbsoluteDir } from 'src/utils/path.js';
+import { getUploadFolder } from 'src/services/shared/upload-root.js';
 import { fromChecksum } from 'src/utils/request.js';
 
 export interface AssetMediaRedirectResponse {
@@ -106,27 +104,7 @@ export class AssetMediaService extends BaseService {
   async getUploadFolder({ auth, fieldName, file }: UploadRequest): Promise<string> {
     auth = requireUploadAccess(auth);
 
-    if (fieldName !== UploadFieldName.PROFILE_DATA) {
-      const user = await this.userRepository.get(auth.user.id, {});
-      if (user?.uploadRoot) {
-        const { isValid, message } = await validateAbsoluteDir({
-          path: user.uploadRoot,
-          storageRepository: this.storageRepository,
-          requireWrite: true,
-        });
-        if (!isValid) {
-          throw new BadRequestException(`Upload directory is unavailable: ${message}`);
-        }
-        return user.uploadRoot;
-      }
-    }
-
-    const folder =
-      fieldName === UploadFieldName.PROFILE_DATA
-        ? StorageCore.getFolderLocation(StorageFolder.Profile, auth.user.id)
-        : StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, file.uuid);
-    this.storageRepository.mkdirSync(folder);
-    return folder;
+    return getUploadFolder(auth.user.id, fieldName, file.uuid, this.userRepository, this.storageRepository);
   }
 
   async onUploadError(uploadPath: string) {

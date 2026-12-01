@@ -6,12 +6,14 @@
   import { Route } from '#lib/route.ts';
   import { ByteUnit, convertFromBytes, convertToBytes } from '#lib/utils/byte-units.ts';
   import { getServerErrorMessage } from '#lib/utils/handle-error.ts';
-  import { Field, FormModal, HelperText, Input, Link, NumberInput, Switch, Text } from '@immich/ui';
+  import { Field, FormModal, Input, Link, NumberInput, Switch, Text } from '@immich/ui';
   import { mdiAccountEditOutline } from '@mdi/js';
   import { createQuery } from '@tanstack/svelte-query';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import type { PageProps } from './$types';
+
+  import AccountSettings from './AccountSettings.svelte';
 
   const { params }: PageProps = $props();
 
@@ -101,17 +103,7 @@
     </Link>
   </Text>
 
-  <Field
-    label={$t('admin.user_upload_root')}
-    description={$t('admin.user_upload_root_description')}
-    invalid={!!uploadRootError}
-    class="mt-4"
-  >
-    <Input bind:value={uploadRoot} />
-    {#if uploadRootError}
-      <HelperText color="danger">{uploadRootError}</HelperText>
-    {/if}
-  </Field>
+  <AccountSettings bind:uploadRoot bind:excludeFromMl {uploadRootError} />
 
   {#if user.id !== authManager.user.id}
     <Field label={$t('admin.admin_user')}>
@@ -119,11 +111,4 @@
     </Field>
   {/if}
 
-  <Field
-    label={$t('admin.user_exclude_from_ml')}
-    description={$t('admin.user_exclude_from_ml_description')}
-    class="mt-4"
-  >
-    <Switch bind:checked={excludeFromMl} />
-  </Field>
 </FormModal>
