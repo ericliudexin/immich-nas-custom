@@ -180,7 +180,7 @@ describe(SmartInfoService.name, () => {
       const excluded = AssetFactory.create();
       const kept = AssetFactory.create();
       mocks.assetJob.streamForEncodeClip.mockReturnValue(makeStream([excluded, kept]));
-      mocks.user.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
+      mocks.mlPolicy.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
 
       await sut.handleQueueEncodeClip({ force: false });
 

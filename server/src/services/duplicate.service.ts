@@ -9,7 +9,7 @@ import { AssetDuplicateResult } from 'src/repositories/search.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
 import { suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
-import { batched, isDuplicateDetectionEnabled } from 'src/utils/misc.js';
+import { isDuplicateDetectionEnabled } from 'src/utils/misc.js';
 
 type ResolveRequest = {
   assetUpdate: {
@@ -306,14 +306,9 @@ export class DuplicateService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    const excludedFromMl = new Set(await this.userRepository.getExcludedFromMlIds());
-
-    for await (const assets of batched(this.assetJobRepository.streamForSearchDuplicates(force))) {
-      const eligible = assets.filter((asset) => !excludedFromMl.has(asset.ownerId));
-      if (eligible.length === 0) {
-        continue;
-      }
-
+    for await (const eligible of this.mlPolicy.eligibleBatches(
+      this.assetJobRepository.streamForSearchDuplicates(force),
+    )) {
       await this.jobRepository.queueAll(
         eligible.map((asset) => ({ name: JobName.AssetDetectDuplicates, data: { id: asset.id } })),
       );
@@ -351,7 +346,7 @@ export class DuplicateService extends BaseService {
         return JobStatus.Skipped;
       }
 
-      return this.withMlEnabled(asset.ownerId, async () => {
+      return this.mlPolicy.withEnabled(asset.ownerId, async () => {
         if (!asset.embedding) {
           this.logger.debug(`Asset ${id} is missing embedding`);
           return JobStatus.Failed;

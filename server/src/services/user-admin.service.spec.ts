@@ -132,13 +132,13 @@ describe(UserAdminService.name, () => {
     it('should clear only this account’s machine learning results when exclusion is enabled', async () => {
       const user = { ...userStub.user1, excludeFromMl: true };
       const thumbnailPath = '/data/thumbs/person.jpg';
-      mocks.user.updateAndClearMlResults.mockResolvedValue({ user, thumbnails: [thumbnailPath] });
+      mocks.mlPolicy.updateAndClearMlResults.mockResolvedValue({ user, thumbnails: [thumbnailPath] });
 
       await expect(sut.update(authStub.admin, user.id, { excludeFromMl: true })).resolves.toMatchObject({
         excludeFromMl: true,
       });
 
-      expect(mocks.user.updateAndClearMlResults).toHaveBeenCalledWith(user.id, {
+      expect(mocks.mlPolicy.updateAndClearMlResults).toHaveBeenCalledWith(user.id, {
         excludeFromMl: true,
         updatedAt: expect.any(Date),
       });

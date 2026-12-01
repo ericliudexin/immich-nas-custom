@@ -13,12 +13,12 @@ import {
   UserAdminUpdateDto,
   mapUserAdmin,
 } from 'src/dtos/user.dto.js';
-import { DatabaseLock, JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
+import { JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
 import { UserFindOptions } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { uploadRootUpdate } from 'src/services/shared/upload-root.js';
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
 import { findOrFail } from 'src/utils/misc.js';
-import { uploadRootUpdate } from 'src/services/shared/upload-root.js';
 import { getPreferences, getPreferencesPartial, mergePreferences } from 'src/utils/preferences.js';
 
 @Injectable()
@@ -97,11 +97,7 @@ export class UserAdminService extends BaseService {
 
     const update = { ...dto, ...root, updatedAt: new Date() };
     if (dto.excludeFromMl === true) {
-      const { user: updatedUser, thumbnails } = await this.databaseRepository.withLock(
-        DatabaseLock.UserMlResults,
-        () => this.userRepository.updateAndClearMlResults(user.id, update),
-        user.id,
-      );
+      const { user: updatedUser, thumbnails } = await this.mlPolicy.excludeAndClear(user.id, update);
       if (thumbnails.length > 0) {
         await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: thumbnails } });
       }

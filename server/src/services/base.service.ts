@@ -6,12 +6,10 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { UserAdmin } from 'src/database.js';
 import { mapLoginResponse } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
-import { DatabaseLock, JobStatus } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { ActivityRepository } from 'src/repositories/activity.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
-import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
@@ -52,6 +50,7 @@ import { ServerInfoRepository } from 'src/repositories/server-info.repository.js
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkAssetRepository } from 'src/repositories/shared-link-asset.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
+import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { StackRepository } from 'src/repositories/stack.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SyncCheckpointRepository } from 'src/repositories/sync-checkpoint.repository.js';
@@ -69,6 +68,7 @@ import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
+import { MlPolicyService } from 'src/services/ml-policy.service.js';
 import type { ClassConstructor } from 'src/types.js';
 import {
   AccessPersonRequest,
@@ -86,6 +86,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   ActivityRepository,
   AlbumRepository,
   SmartAlbumRepository,
+  MlPolicyService,
   AlbumUserRepository,
   ApiKeyRepository,
   AppRepository,
@@ -145,14 +146,6 @@ export const BASE_SERVICE_DEPENDENCIES = [
 
 @Injectable()
 export class BaseService {
-  protected withMlEnabled<T>(ownerId: string, write: () => Promise<T>): Promise<T | JobStatus.Skipped> {
-    return this.databaseRepository.withLock(
-      DatabaseLock.UserMlResults,
-      async () => ((await this.userRepository.isExcludedFromMl(ownerId)) ? JobStatus.Skipped : write()),
-      ownerId,
-    );
-  }
-
   protected storageCore: StorageCore;
 
   constructor(
@@ -161,6 +154,7 @@ export class BaseService {
     protected activityRepository: ActivityRepository,
     protected albumRepository: AlbumRepository,
     protected smartAlbumRepository: SmartAlbumRepository,
+    protected mlPolicy: MlPolicyService,
     protected albumUserRepository: AlbumUserRepository,
     protected apiKeyRepository: ApiKeyRepository,
     protected appRepository: AppRepository,
@@ -237,6 +231,7 @@ export class BaseService {
       ctx.activityRepository,
       ctx.albumRepository,
       ctx.smartAlbumRepository,
+      ctx.mlPolicy,
       ctx.albumUserRepository,
       ctx.apiKeyRepository,
       ctx.appRepository,

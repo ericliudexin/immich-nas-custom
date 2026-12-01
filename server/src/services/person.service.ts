@@ -53,7 +53,7 @@ import { getDimensions, getMyPartnerIds } from 'src/utils/asset.util.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { isHttpException } from 'src/utils/logger.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { batched, findOrFail, hasSomeDefined, isFacialRecognitionEnabled } from 'src/utils/misc.js';
+import { findOrFail, hasSomeDefined, isFacialRecognitionEnabled } from 'src/utils/misc.js';
 import { Point, transformPoints } from 'src/utils/transform.js';
 
 const personKey = ({ ownerId, personGroupId }: PersonId) => `${ownerId}/${personGroupId}`;
@@ -368,14 +368,9 @@ export class PersonService extends BaseService {
       await this.vacuum('asset_face', 'person', 'face_search');
     }
 
-    const excludedFromMl = new Set(await this.userRepository.getExcludedFromMlIds());
-
-    for await (const assets of batched(this.assetJobRepository.streamForDetectFacesJob(force))) {
-      const eligible = assets.filter((asset) => !excludedFromMl.has(asset.ownerId));
-      if (eligible.length === 0) {
-        continue;
-      }
-
+    for await (const eligible of this.mlPolicy.eligibleBatches(
+      this.assetJobRepository.streamForDetectFacesJob(force),
+    )) {
       await this.jobRepository.queueAll(
         eligible.map((asset) => ({ name: JobName.AssetDetectFaces, data: { id: asset.id } })),
       );
@@ -401,7 +396,7 @@ export class PersonService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden || (await this.userRepository.isExcludedFromMl(asset.ownerId))) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId))) {
       return JobStatus.Skipped;
     }
 
@@ -445,7 +440,7 @@ export class PersonService extends BaseService {
     }
     const faceIdsToRemove = [...mlFaceIds];
 
-    const saved = await this.withMlEnabled(asset.ownerId, async () => {
+    const saved = await this.mlPolicy.withEnabled(asset.ownerId, async () => {
       if (facesToAdd.length > 0 || faceIdsToRemove.length > 0 || embeddings.length > 0) {
         await this.personRepository.refreshFaces(facesToAdd, faceIdsToRemove, embeddings);
       }
@@ -557,14 +552,10 @@ export class PersonService extends BaseService {
           ? { clusterGroupId, sourceType: clusterGroupId ? SourceType.MachineLearning : undefined }
           : { personGroupId: null, clusterGroupId, sourceType: SourceType.MachineLearning },
       );
-      const excludedFromMl = new Set(await this.userRepository.getExcludedFromMlIds());
-      for await (const batch of batched(faces)) {
-        const eligible = batch.filter((face) => !excludedFromMl.has(face.ownerId));
-        if (eligible.length > 0) {
-          await this.jobRepository.queueAll(
-            eligible.map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id, deferred: false } })),
-          );
-        }
+      for await (const eligible of this.mlPolicy.eligibleBatches(faces)) {
+        await this.jobRepository.queueAll(
+          eligible.map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id, deferred: false } })),
+        );
       }
 
       await this.systemMetadataRepository.set(SystemMetadataKey.FacialRecognitionState, { lastRun });
@@ -603,7 +594,7 @@ export class PersonService extends BaseService {
       }
 
       const { ownerId, clusterGroupId } = face.asset;
-      if (await this.userRepository.isExcludedFromMl(ownerId)) {
+      if (await this.mlPolicy.isExcluded(ownerId)) {
         return JobStatus.Skipped;
       }
 
@@ -646,7 +637,7 @@ export class PersonService extends BaseService {
         personGroupId = matchWithPerson?.personGroupId ?? undefined;
       }
 
-      return this.withMlEnabled(ownerId, async () => {
+      return this.mlPolicy.withEnabled(ownerId, async () => {
         if (!personGroupId && isCore) {
           const group = await this.personRepository.createGroup(ownerId);
           personGroupId = group.id;

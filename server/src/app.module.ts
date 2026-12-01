@@ -40,12 +40,13 @@ import { AuthService } from 'src/services/auth.service.js';
 import { CliService } from 'src/services/cli.service.js';
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { services } from 'src/services/index.js';
+import { MlPolicyService } from 'src/services/ml-policy.service.js';
 import { QueueService } from 'src/services/queue.service.js';
 import { getKyselyConfig } from 'src/utils/database.js';
 import { configureUserAgent } from 'src/utils/fetch.js';
 import { detectMediaLocation, getBackupsStatePath } from 'src/utils/storage.js';
 
-const common = [...repositories, ...services, GlobalExceptionFilter];
+const common = [...repositories, ...services, MlPolicyService, GlobalExceptionFilter];
 
 const commonMiddleware = [
   { provide: APP_FILTER, useClass: GlobalExceptionFilter },

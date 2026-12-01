@@ -24,7 +24,6 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { ActivityRepository } from 'src/repositories/activity.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
-import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetFileRepository } from 'src/repositories/asset-file.repository.js';
@@ -48,6 +47,7 @@ import { MapRepository } from 'src/repositories/map.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { MetadataRepository } from 'src/repositories/metadata.repository.js';
+import { MlPolicyRepository } from 'src/repositories/ml-policy.repository.js';
 import { NotificationRepository } from 'src/repositories/notification.repository.js';
 import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
@@ -59,6 +59,7 @@ import { SearchRepository } from 'src/repositories/search.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkAssetRepository } from 'src/repositories/shared-link-asset.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
+import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { StackRepository } from 'src/repositories/stack.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SyncCheckpointRepository } from 'src/repositories/sync-checkpoint.repository.js';
@@ -92,6 +93,7 @@ import { TagTable } from 'src/schema/tables/tag.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import { BASE_SERVICE_DEPENDENCIES, BaseService } from 'src/services/base.service.js';
 import { MetadataService } from 'src/services/metadata.service.js';
+import { MlPolicyService } from 'src/services/ml-policy.service.js';
 import { SyncService } from 'src/services/sync.service.js';
 import type { ClassConstructor, ClassConstructorsToInstances, UploadFile } from 'src/types.js';
 import { getConfig, updateConfig } from 'src/utils/config.js';
@@ -553,6 +555,11 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case CryptoRepository:
     case WebAuthnRepository: {
       return new key() as InstanceType<T>;
+    }
+
+    case MlPolicyService: {
+      const repository = new MlPolicyRepository(db, new UserRepository(db));
+      return new MlPolicyService(repository, newRealRepository(DatabaseRepository, db)) as InstanceType<T>;
     }
 
     case SmartAlbumRepository: {

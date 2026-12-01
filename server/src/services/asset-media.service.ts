@@ -17,22 +17,15 @@ import {
 } from 'src/dtos/asset-media.dto.js';
 import { AssetDownloadOriginalDto } from 'src/dtos/asset.dto.js';
 import { AuthDto, isEditedOnly, isMetadataHidden } from 'src/dtos/auth.dto.js';
-import {
-  AssetFileType,
-  AssetVisibility,
-  CacheControl,
-  ChecksumAlgorithm,
-  JobName,
-  Permission,
-} from 'src/enum.js';
+import { AssetFileType, AssetVisibility, CacheControl, ChecksumAlgorithm, JobName, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
+import { getUploadFolder } from 'src/services/shared/upload-root.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import { requireUploadAccess } from 'src/utils/access.js';
 import { onBeforeLink } from 'src/utils/asset.util.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import { ImmichFileResponse, getFileNameWithoutExtension, getFilenameExtension } from 'src/utils/file.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { getUploadFolder } from 'src/services/shared/upload-root.js';
 import { fromChecksum } from 'src/utils/request.js';
 
 export interface AssetMediaRedirectResponse {

@@ -153,7 +153,7 @@ describe(DuplicateService.name, () => {
       const excluded = AssetFactory.create();
       const kept = AssetFactory.create();
       mocks.assetJob.streamForSearchDuplicates.mockReturnValue(makeStream([excluded, kept]));
-      mocks.user.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
+      mocks.mlPolicy.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
 
       await sut.handleQueueSearchDuplicates({});
 

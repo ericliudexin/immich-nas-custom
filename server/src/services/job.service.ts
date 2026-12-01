@@ -173,7 +173,7 @@ export class JobService extends BaseService {
           break;
         }
 
-        const ownerExcludedFromMl = new Set(await this.userRepository.getExcludedFromMlIds()).has(asset.ownerId);
+        const ownerExcludedFromMl = await this.mlPolicy.isExcluded(asset.ownerId);
         const jobs: JobItem[] = [];
 
         if (!ownerExcludedFromMl) {

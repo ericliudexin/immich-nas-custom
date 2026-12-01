@@ -65,7 +65,7 @@ describe(OcrService.name, () => {
       const excluded = AssetFactory.create();
       const kept = AssetFactory.create();
       mocks.assetJob.streamForOcrJob.mockReturnValue(makeStream([excluded, kept]));
-      mocks.user.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
+      mocks.mlPolicy.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
 
       await sut.handleQueueOcr({ force: false });
 
@@ -81,7 +81,7 @@ describe(OcrService.name, () => {
         visibility: AssetVisibility.Timeline,
         previewFile: 'preview.jpg',
       });
-      mocks.user.isExcludedFromMl.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mocks.mlPolicy.isExcludedFromMl.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
       mocks.machineLearning.ocr.mockResolvedValue({ box: [], boxScore: [], text: [], textScore: [] });
 
       await expect(sut.handleOcr({ id: asset.id })).resolves.toBe(JobStatus.Skipped);

@@ -13,6 +13,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { DB } from 'src/schema/index.js';
 import { DuplicateService } from 'src/services/duplicate.service.js';
+import { MlPolicyService } from 'src/services/ml-policy.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { MediumTestContext, newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -25,6 +26,7 @@ const setup = (db?: Kysely<DB>) => {
   const { sut, ctx } = newMediumService(DuplicateService, {
     database: db || defaultDatabase,
     real: [
+      MlPolicyService,
       AccessRepository,
       AlbumRepository,
       AssetRepository,

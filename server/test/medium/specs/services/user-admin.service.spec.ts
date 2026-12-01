@@ -4,6 +4,7 @@ import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { MlPolicyService } from 'src/services/ml-policy.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -14,7 +15,7 @@ describe(UserAdminService.name, () => {
     const database = await getKyselyDB();
     const { sut, ctx } = newMediumService(UserAdminService, {
       database,
-      real: [DatabaseRepository, UserRepository],
+      real: [MlPolicyService, DatabaseRepository, UserRepository],
       mock: [JobRepository, LoggingRepository],
     });
     ctx.getMock(JobRepository).queue.mockResolvedValue();

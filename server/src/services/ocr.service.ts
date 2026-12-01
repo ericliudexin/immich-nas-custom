@@ -5,7 +5,7 @@ import { OCR } from 'src/repositories/machine-learning.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
 import { tokenizeForSearch } from 'src/utils/database.js';
-import { batched, isOcrEnabled } from 'src/utils/misc.js';
+import { isOcrEnabled } from 'src/utils/misc.js';
 
 @Injectable()
 export class OcrService extends BaseService {
@@ -20,14 +20,7 @@ export class OcrService extends BaseService {
       await this.ocrRepository.deleteAll();
     }
 
-    const excludedFromMl = new Set(await this.userRepository.getExcludedFromMlIds());
-
-    for await (const assets of batched(this.assetJobRepository.streamForOcrJob(force))) {
-      const eligible = assets.filter((asset) => !excludedFromMl.has(asset.ownerId));
-      if (eligible.length === 0) {
-        continue;
-      }
-
+    for await (const eligible of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForOcrJob(force))) {
       await this.jobRepository.queueAll(eligible.map((asset) => ({ name: JobName.Ocr, data: { id: asset.id } })));
     }
 
@@ -46,13 +39,13 @@ export class OcrService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden || (await this.userRepository.isExcludedFromMl(asset.ownerId))) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId))) {
       return JobStatus.Skipped;
     }
 
     const ocrResults = await this.machineLearningRepository.ocr(asset.previewFile, machineLearning.ocr);
     const { ocrDataList, searchText } = this.parseOcrResults(id, ocrResults);
-    const saved = await this.withMlEnabled(asset.ownerId, async () => {
+    const saved = await this.mlPolicy.withEnabled(asset.ownerId, async () => {
       await this.ocrRepository.upsert(id, ocrDataList, searchText);
       await this.assetRepository.upsertJobStatus({ assetId: id, ocrAt: new Date() });
     });
