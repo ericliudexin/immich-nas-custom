@@ -28,7 +28,7 @@ describe(SmartAlbumService.name, () => {
 
   describe('handleSyncAll', () => {
     it('should queue a sync job for each rule', async () => {
-      mocks.album.getSmartAlbumRules.mockResolvedValue([makeRule({ albumId: 'a1' }), makeRule({ albumId: 'a2' })]);
+      mocks.smartAlbum.getSmartAlbumRules.mockResolvedValue([makeRule({ albumId: 'a1' }), makeRule({ albumId: 'a2' })]);
 
       await sut.handleSyncAll();
 
@@ -43,12 +43,12 @@ describe(SmartAlbumService.name, () => {
     it('should notify members after a successful reconciliation', async () => {
       const albumId = newUuid();
       const userId = newUuid();
-      mocks.album.reconcileSmartAlbum.mockResolvedValue(true);
+      mocks.smartAlbum.reconcileSmartAlbum.mockResolvedValue(true);
       mocks.album.getById.mockResolvedValue({ id: albumId, albumUsers: [{ user: { id: userId } }] } as any);
 
       await sut.sync(albumId);
 
-      expect(mocks.album.reconcileSmartAlbum).toHaveBeenCalledWith(albumId);
+      expect(mocks.smartAlbum.reconcileSmartAlbum).toHaveBeenCalledWith(albumId);
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumUpdate', {
         id: albumId,
         userIds: [userId],
@@ -57,7 +57,7 @@ describe(SmartAlbumService.name, () => {
     });
 
     it('should skip notifications when reconciled membership is unchanged', async () => {
-      mocks.album.reconcileSmartAlbum.mockResolvedValue(false);
+      mocks.smartAlbum.reconcileSmartAlbum.mockResolvedValue(false);
 
       await sut.sync(newUuid());
 
@@ -70,12 +70,12 @@ describe(SmartAlbumService.name, () => {
     it('should return immediately even if the background enqueue later fails', async () => {
       const { id, ownerId } = AssetFactory.create();
       const pending = Promise.withResolvers<void>();
-      mocks.album.getSmartAlbumRules.mockResolvedValue([]);
+      mocks.smartAlbum.getSmartAlbumRules.mockResolvedValue([]);
       mocks.job.queue.mockReturnValue(pending.promise);
 
       expect(sut.onAssetCreate({ asset: { id, ownerId } })).toBeUndefined();
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartAlbumSync, data: { assetId: id } });
-      expect(mocks.album.getSmartAlbumRules).not.toHaveBeenCalled();
+      expect(mocks.smartAlbum.getSmartAlbumRules).not.toHaveBeenCalled();
       expect(mocks.album.addAssetIds).not.toHaveBeenCalled();
 
       pending.reject(new Error('Queue unavailable'));
@@ -87,7 +87,7 @@ describe(SmartAlbumService.name, () => {
   describe('asset sync job', () => {
     it('should add a new asset that matches a rule', async () => {
       const asset = AssetFactory.create({ fileCreatedAt: new Date('2024-05-15T00:00:00.000Z') });
-      mocks.album.getSmartAlbumRules.mockResolvedValue([
+      mocks.smartAlbum.getSmartAlbumRules.mockResolvedValue([
         makeRule({
           albumId: 'album-1',
           startDate: new Date('2024-05-01T00:00:00.000Z'),
@@ -104,7 +104,7 @@ describe(SmartAlbumService.name, () => {
 
     it('should ignore a new asset whose owner is not selected', async () => {
       const asset = AssetFactory.create();
-      mocks.album.getSmartAlbumRules.mockResolvedValue([makeRule({ albumId: 'album-1', ownerIds: [newUuid()] })]);
+      mocks.smartAlbum.getSmartAlbumRules.mockResolvedValue([makeRule({ albumId: 'album-1', ownerIds: [newUuid()] })]);
       mocks.asset.getByIds.mockResolvedValue([asset] as any);
 
       await sut.handleSync({ assetId: asset.id });
@@ -114,7 +114,7 @@ describe(SmartAlbumService.name, () => {
 
     it('should ignore a new asset outside the configured range', async () => {
       const asset = AssetFactory.create({ fileCreatedAt: new Date('2024-06-15T00:00:00.000Z') });
-      mocks.album.getSmartAlbumRules.mockResolvedValue([
+      mocks.smartAlbum.getSmartAlbumRules.mockResolvedValue([
         makeRule({
           albumId: 'album-1',
           startDate: new Date('2024-05-01T00:00:00.000Z'),
@@ -134,13 +134,13 @@ describe(SmartAlbumService.name, () => {
     it('should return the committed rule even when the background enqueue fails', async () => {
       const saved = makeRule();
       const pending = Promise.withResolvers<void>();
-      mocks.album.upsertSmartAlbumRule.mockResolvedValue(saved);
-      mocks.album.getSmartAlbumRule.mockResolvedValue(undefined);
+      mocks.smartAlbum.upsertSmartAlbumRule.mockResolvedValue(saved);
+      mocks.smartAlbum.getSmartAlbumRule.mockResolvedValue(undefined);
       mocks.job.queue.mockReturnValue(pending.promise);
 
       await expect(sut.upsertRule(saved.albumId, {})).resolves.toEqual(saved);
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartAlbumSync, data: { id: saved.albumId } });
-      expect(mocks.album.getSmartAlbumRule).not.toHaveBeenCalled();
+      expect(mocks.smartAlbum.getSmartAlbumRule).not.toHaveBeenCalled();
 
       pending.reject(new Error('Queue unavailable'));
       await pending.promise.catch(() => {});
@@ -150,22 +150,22 @@ describe(SmartAlbumService.name, () => {
     it('should deduplicate the selected owners before saving', async () => {
       const albumId = newUuid();
 
-      mocks.album.upsertSmartAlbumRule.mockResolvedValue(makeRule({ albumId }));
+      mocks.smartAlbum.upsertSmartAlbumRule.mockResolvedValue(makeRule({ albumId }));
       mocks.job.queue.mockResolvedValue();
 
       await sut.upsertRule(albumId, { ownerIds: ['u1', 'u2', 'u1'] });
 
-      expect(mocks.album.upsertSmartAlbumRule).toHaveBeenCalledWith({
+      expect(mocks.smartAlbum.upsertSmartAlbumRule).toHaveBeenCalledWith({
         albumId,
         startDate: null,
         endDate: null,
         ownerIds: ['u1', 'u2'],
       });
-      expect(mocks.album.reconcileSmartAlbum).not.toHaveBeenCalled();
+      expect(mocks.smartAlbum.reconcileSmartAlbum).not.toHaveBeenCalled();
     });
 
     it('should reject an unknown album', async () => {
-      mocks.album.upsertSmartAlbumRule.mockResolvedValue(undefined);
+      mocks.smartAlbum.upsertSmartAlbumRule.mockResolvedValue(undefined);
 
       await expect(sut.upsertRule(newUuid(), {})).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.job.queue).not.toHaveBeenCalled();

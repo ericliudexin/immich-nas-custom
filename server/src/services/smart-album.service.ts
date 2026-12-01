@@ -26,7 +26,7 @@ interface SmartAlbumAsset {
 export class SmartAlbumService extends BaseService {
   @OnJob({ name: JobName.SmartAlbumSyncAll, queue: QueueName.BackgroundTask })
   async handleSyncAll(): Promise<JobStatus> {
-    const rules = await this.albumRepository.getSmartAlbumRules();
+    const rules = await this.smartAlbumRepository.getSmartAlbumRules();
     await this.jobRepository.queueAll(
       rules.map((rule) => ({ name: JobName.SmartAlbumSync, data: { id: rule.albumId } })),
     );
@@ -52,7 +52,7 @@ export class SmartAlbumService extends BaseService {
   }
 
   private async syncAsset(assetId: string): Promise<JobStatus> {
-    const rules = await this.albumRepository.getSmartAlbumRules();
+    const rules = await this.smartAlbumRepository.getSmartAlbumRules();
     if (rules.length === 0) {
       return JobStatus.Skipped;
     }
@@ -76,7 +76,7 @@ export class SmartAlbumService extends BaseService {
     const endDate = dto.endDate ?? null;
     const ownerIds = [...new Set((dto.ownerIds ?? []).map((id) => id.toLowerCase()))];
 
-    const saved = await this.albumRepository.upsertSmartAlbumRule({ albumId, startDate, endDate, ownerIds });
+    const saved = await this.smartAlbumRepository.upsertSmartAlbumRule({ albumId, startDate, endDate, ownerIds });
     if (!saved) {
       throw new BadRequestException('Album not found');
     }
@@ -89,15 +89,15 @@ export class SmartAlbumService extends BaseService {
   }
 
   async deleteRule(albumId: string): Promise<void> {
-    await this.albumRepository.deleteSmartAlbumRule(albumId);
+    await this.smartAlbumRepository.deleteSmartAlbumRule(albumId);
   }
 
   getRules() {
-    return this.albumRepository.getSmartAlbumRules();
+    return this.smartAlbumRepository.getSmartAlbumRules();
   }
 
   getRule(albumId: string) {
-    return this.albumRepository.getSmartAlbumRule(albumId);
+    return this.smartAlbumRepository.getSmartAlbumRule(albumId);
   }
 
   sync(albumId: string) {
@@ -129,7 +129,7 @@ export class SmartAlbumService extends BaseService {
   }
 
   private async syncAlbum(albumId: string) {
-    if (!(await this.albumRepository.reconcileSmartAlbum(albumId))) {
+    if (!(await this.smartAlbumRepository.reconcileSmartAlbum(albumId))) {
       return;
     }
 

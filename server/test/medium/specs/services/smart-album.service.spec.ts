@@ -4,6 +4,7 @@ import { AlbumUserRole } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
+import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -18,7 +19,7 @@ describe(SmartAlbumService.name, () => {
     const database = await getKyselyDB();
     const { sut, ctx } = newMediumService(SmartAlbumService, {
       database,
-      real: [AlbumRepository],
+      real: [AlbumRepository, SmartAlbumRepository],
       mock: [JobRepository, LoggingRepository],
     });
     ctx.getMock(JobRepository).queue.mockResolvedValue();
@@ -81,7 +82,7 @@ describe(SmartAlbumService.name, () => {
     const database = await getKyselyDB();
     const { sut, ctx } = newMediumService(SmartAlbumService, {
       database,
-      real: [AlbumRepository],
+      real: [AlbumRepository, SmartAlbumRepository],
       mock: [EventRepository, JobRepository, LoggingRepository],
     });
     ctx.getMock(JobRepository).queue.mockResolvedValue();

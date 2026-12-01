@@ -24,6 +24,7 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { ActivityRepository } from 'src/repositories/activity.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
+import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetFileRepository } from 'src/repositories/asset-file.repository.js';
@@ -554,6 +555,10 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
       return new key() as InstanceType<T>;
     }
 
+    case SmartAlbumRepository: {
+      return new SmartAlbumRepository(db, new AlbumRepository(db)) as InstanceType<T>;
+    }
+
     case DatabaseRepository: {
       return new key(db, LoggingRepository.create(), new ConfigRepository()) as InstanceType<T>;
     }
@@ -623,6 +628,10 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
 
     case TelemetryRepository: {
       return newTelemetryRepositoryMock();
+    }
+
+    case SmartAlbumRepository: {
+      return new SmartAlbumRepository(db, new AlbumRepository(db)) as InstanceType<T>;
     }
 
     case DatabaseRepository: {

@@ -11,6 +11,7 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { ActivityRepository } from 'src/repositories/activity.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
+import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { AppRepository } from 'src/repositories/app.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
@@ -84,6 +85,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   AccessRepository,
   ActivityRepository,
   AlbumRepository,
+  SmartAlbumRepository,
   AlbumUserRepository,
   ApiKeyRepository,
   AppRepository,
@@ -158,6 +160,7 @@ export class BaseService {
     protected accessRepository: AccessRepository,
     protected activityRepository: ActivityRepository,
     protected albumRepository: AlbumRepository,
+    protected smartAlbumRepository: SmartAlbumRepository,
     protected albumUserRepository: AlbumUserRepository,
     protected apiKeyRepository: ApiKeyRepository,
     protected appRepository: AppRepository,
@@ -233,6 +236,7 @@ export class BaseService {
       ctx.accessRepository,
       ctx.activityRepository,
       ctx.albumRepository,
+      ctx.smartAlbumRepository,
       ctx.albumUserRepository,
       ctx.apiKeyRepository,
       ctx.appRepository,
