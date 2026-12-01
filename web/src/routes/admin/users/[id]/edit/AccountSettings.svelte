@@ -2,7 +2,11 @@
   import { Field, HelperText, Input, Switch } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
-  let { uploadRoot = $bindable(), excludeFromMl = $bindable(), uploadRootError }: {
+  let {
+    uploadRoot = $bindable(),
+    excludeFromMl = $bindable(),
+    uploadRootError,
+  }: {
     uploadRoot: string;
     excludeFromMl: boolean;
     uploadRootError: string;
@@ -21,10 +25,6 @@
   {/if}
 </Field>
 
-<Field
-  label={$t('admin.user_exclude_from_ml')}
-  description={$t('admin.user_exclude_from_ml_description')}
-  class="mt-4"
->
+<Field label={$t('admin.user_exclude_from_ml')} description={$t('admin.user_exclude_from_ml_description')} class="mt-4">
   <Switch bind:checked={excludeFromMl} />
 </Field>

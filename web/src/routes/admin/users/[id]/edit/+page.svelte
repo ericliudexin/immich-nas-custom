@@ -12,7 +12,6 @@
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import type { PageProps } from './$types';
-
   import AccountSettings from './AccountSettings.svelte';
 
   const { params }: PageProps = $props();
@@ -110,5 +109,4 @@
       <Switch bind:checked={isAdmin} class="mt-4" />
     </Field>
   {/if}
-
 </FormModal>

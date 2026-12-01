@@ -3,6 +3,17 @@
 > 本会话（Immich v3.4.2 fork，`C:\work-git\Immich`）的修改方案总结。
 > 三个功能均只做加法：不动 `mobile/`、不改已有 API 字段类型/必填性/路由。
 
+## 后续合并上游时的接入点
+
+管理端使用的 `uploadRoot`、`excludeFromMl` 以及 `/smart-albums` 路由是此分支已有的 API 扩展。合并上游时保留这些接口及已有迁移。下文记录最初实现，拆分后的代码位置如下。
+
+| 功能 | 定制代码 | 合并后重点验证 |
+|---|---|---|
+| 智能相册 | `SmartAlbumService`、`SmartAlbumRepository` | 定时及资产创建任务都能入队。同步失败时内容和封面一起回滚，人工编辑过的授权得以保留。 |
+| 账号上传目录 | `services/shared/upload-root.ts`、编辑页旁的 `AccountSettings.svelte` | 头像走默认路径，自定义目录不可写时报错，存储模板跳过外部原图。 |
+| AI 排除 | `MlPolicyService`、`MlPolicyRepository` | 新增的 AI 任务也要检查账号设置。批量入队筛选账号，推理途中关闭 AI 后写回时再次检查。 |
+| 删号保留文件 | `UserService` 的删号任务和对应测试 | 删除账号记录后，原图、动态照片及其他账号文件仍在磁盘上。 |
+
 ## 一、总览
 
 | # | 功能 | 状态 | 关键开关/入口 |
