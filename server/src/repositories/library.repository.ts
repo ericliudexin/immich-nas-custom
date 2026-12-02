@@ -118,6 +118,22 @@ export class LibraryRepository {
     };
   }
 
+  async setFingerprint(
+    id: string,
+    path: string,
+    previous: string | null,
+    fingerprint: { externalContentChecksum: Buffer | null; externalFileVersion: string | null },
+  ) {
+    await this.db
+      .updateTable('asset')
+      .set(fingerprint)
+      .where('id', '=', id)
+      .where('isExternal', '=', true)
+      .where('originalPath', '=', path)
+      .where('externalFileVersion', 'is not distinct from', previous)
+      .execute();
+  }
+
   streamAssetIds(libraryId: string) {
     return this.db.selectFrom('asset').select(['id']).where('libraryId', '=', libraryId).stream();
   }

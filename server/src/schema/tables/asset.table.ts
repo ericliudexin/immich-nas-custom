@@ -22,6 +22,11 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
 
 @Table('asset')
+@Index({
+  name: 'asset_owner_external_content_idx',
+  columns: ['ownerId', 'externalContentChecksum'],
+  where: '"externalContentChecksum" IS NOT NULL',
+})
 @UpdatedAtTrigger('asset_updatedAt')
 @AfterDeleteTrigger({
   scope: 'statement',
@@ -95,6 +100,12 @@ export class AssetTable {
 
   @Column({ type: 'bytea', index: true })
   checksum!: Buffer; // sha1 checksum
+
+  @Column({ type: 'bytea', nullable: true })
+  externalContentChecksum!: Buffer | null;
+
+  @Column({ type: 'character varying', nullable: true })
+  externalFileVersion!: string | null;
 
   @Column({ enum: asset_checksum_algorithm_enum })
   checksumAlgorithm!: ChecksumAlgorithm;

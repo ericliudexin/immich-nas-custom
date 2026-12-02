@@ -267,6 +267,8 @@ export class AssetJobRepository {
       .select([
         'asset.id',
         'asset.isOffline',
+        'asset.ownerId',
+        'asset.externalFileVersion',
         'asset.libraryId',
         'asset.originalPath',
         'asset.status',

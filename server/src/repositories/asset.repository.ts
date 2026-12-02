@@ -25,6 +25,7 @@ import {
   AssetType,
   AssetVisibility,
   CalendarHeatmapType,
+  ChecksumAlgorithm,
 } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
@@ -452,7 +453,14 @@ export class AssetRepository {
     if (assets.length === 0) {
       return [];
     }
-    const ids = await this.db.insertInto('asset').values(assets).returning('id').execute();
+    const ids = await this.db
+      .insertInto('asset')
+      .values(assets)
+      .onConflict((oc) =>
+        oc.columns(['ownerId', 'libraryId', 'checksum']).where('libraryId', 'is not', null).doNothing(),
+      )
+      .returning('id')
+      .execute();
     return ids.map(({ id }) => id);
   }
 
@@ -675,6 +683,28 @@ export class AssetRepository {
       .select(['id', 'checksum', 'deletedAt'])
       .where('ownerId', '=', asUuid(userId))
       .where('checksum', 'in', checksums)
+      .where('checksumAlgorithm', '=', ChecksumAlgorithm.sha1File)
+      .execute();
+  }
+
+  getExternalBackupCandidates(ownerId: string, checksums: Buffer[]) {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('user', 'user.id', 'asset.ownerId')
+      .select([
+        'asset.id',
+        'asset.originalPath',
+        'asset.externalContentChecksum',
+        'asset.externalFileVersion',
+        'user.uploadRoot',
+      ])
+      .where('asset.ownerId', '=', ownerId)
+      .where('asset.isExternal', '=', true)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.isOffline', '=', false)
+      .where('asset.externalContentChecksum', 'in', checksums)
+      .orderBy('asset.id')
       .execute();
   }
 
@@ -1140,8 +1170,15 @@ export class AssetRepository {
               .selectFrom('asset')
               .select('originalPath')
               .whereRef('asset.originalPath', '=', eb.ref('path'))
-              .where('libraryId', '=', asUuid(libraryId))
-              .where('isExternal', '=', true),
+              .where((qb) =>
+                qb.or([
+                  qb('libraryId', '=', asUuid(libraryId)),
+                  qb.and([
+                    qb('libraryId', 'is', null),
+                    qb('ownerId', '=', qb.selectFrom('library').select('ownerId').where('id', '=', asUuid(libraryId))),
+                  ]),
+                ]),
+              ),
           ),
         ),
       )

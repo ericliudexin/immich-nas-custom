@@ -19,7 +19,8 @@ import { AssetDownloadOriginalDto } from 'src/dtos/asset.dto.js';
 import { AuthDto, isEditedOnly, isMetadataHidden } from 'src/dtos/auth.dto.js';
 import { AssetFileType, AssetVisibility, CacheControl, ChecksumAlgorithm, JobName, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
-import { getUploadFolder } from 'src/services/shared/upload-root.js';
+import { fileVersion } from 'src/services/shared/external-content.js';
+import { getUploadFolder, isInsideUploadRoot } from 'src/services/shared/upload-root.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import { requireUploadAccess } from 'src/utils/access.js';
 import { onBeforeLink } from 'src/utils/asset.util.js';
@@ -41,12 +42,44 @@ export class AssetMediaService extends BaseService {
 
     await this.requireAccess({ auth, permission: Permission.AssetUpload, ids: [auth.user.id] });
 
-    const assetId = await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, fromChecksum(checksum));
+    const bytes = fromChecksum(checksum);
+    const assetId =
+      (await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, bytes)) ??
+      (await this.externalBackupMatch(auth, bytes));
     if (!assetId) {
       return;
     }
 
     return { id: assetId, status: AssetMediaStatus.DUPLICATE };
+  }
+
+  private async externalBackupMatch(auth: AuthDto, checksum: Buffer, incomingPath?: string) {
+    const matches = await this.externalBackupMatches(auth, [checksum], incomingPath);
+    return matches.get(checksum.toString('hex'));
+  }
+
+  private async externalBackupMatches(auth: AuthDto, checksums: Buffer[], incomingPath?: string) {
+    const matches = new Map<string, string>();
+    if (auth.sharedLink || checksums.length === 0) {
+      return matches;
+    }
+    const candidates = await this.assetRepository.getExternalBackupCandidates(auth.user.id, checksums);
+    for (const candidate of candidates) {
+      const key = candidate.externalContentChecksum?.toString('hex');
+      if (
+        !key ||
+        matches.has(key) ||
+        candidate.originalPath === incomingPath ||
+        !isInsideUploadRoot(candidate.originalPath, candidate.uploadRoot)
+      ) {
+        continue;
+      }
+      const stat = await this.storageRepository.stat(candidate.originalPath).catch(() => null);
+      if (stat && fileVersion(stat) === candidate.externalFileVersion) {
+        matches.set(key, candidate.id);
+      }
+    }
+    return matches;
   }
 
   canUploadFile({ auth, fieldName, file, body }: UploadRequest): true {
@@ -118,6 +151,15 @@ export class AssetMediaService extends BaseService {
         // do not need an id here, but the interface requires it
         ids: [auth.user.id],
       });
+
+      const existing = await this.externalBackupMatch(auth, file.checksum, file.originalPath);
+      if (existing) {
+        await this.jobRepository.queue({
+          name: JobName.FileDelete,
+          data: { files: [file.originalPath, sidecarFile?.originalPath] },
+        });
+        return { id: existing, status: AssetMediaStatus.DUPLICATE };
+      }
 
       this.requireQuota(auth, file.size);
 
@@ -303,8 +345,13 @@ export class AssetMediaService extends BaseService {
     const results = await this.assetRepository.getByChecksums(auth.user.id, checksums);
     const checksumMap: Record<string, { id: string; isTrashed: boolean }> = {};
 
+    for (const [checksum, id] of await this.externalBackupMatches(auth, checksums)) {
+      checksumMap[checksum] = { id, isTrashed: false };
+    }
     for (const { id, deletedAt, checksum } of results) {
-      checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };
+      if (!deletedAt || !checksumMap[checksum.toString('hex')]) {
+        checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };
+      }
     }
 
     return {

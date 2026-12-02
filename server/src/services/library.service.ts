@@ -31,6 +31,8 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import { AssetSyncResult } from 'src/repositories/library.repository.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
+import { fileVersion, readFingerprint } from 'src/services/shared/external-content.js';
+import { isInsideUploadRoot } from 'src/services/shared/upload-root.js';
 import type { JobOf } from 'src/types.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, createLibraryMatcher, findOrFail, handlePromiseError } from 'src/utils/misc.js';
@@ -130,6 +132,25 @@ export class LibraryService extends BaseService {
     const handler = async (event: string, path: string) => {
       if (matcher(path)) {
         this.logger.debug(`File ${event} event received for ${path} in library ${library.id}`);
+        const existing = await this.assetRepository.getByLibraryIdAndOriginalPath(library.id, path);
+        if (existing) {
+          await this.jobRepository.queue({
+            name: JobName.LibrarySyncAssets,
+            data: {
+              libraryId: library.id,
+              assetIds: [existing.id],
+              importPaths: library.importPaths,
+              exclusionPatterns: library.exclusionPatterns,
+              progressCounter: 1,
+              totalAssets: 1,
+            },
+          });
+          return;
+        }
+        const newPaths = await this.assetRepository.filterNewExternalAssetPaths(library.id, [path]);
+        if (newPaths.length === 0) {
+          return;
+        }
         await this.jobRepository.queue({
           name: JobName.LibrarySyncFiles,
           data: { libraryId: library.id, paths: [path] },
@@ -283,16 +304,14 @@ export class LibraryService extends BaseService {
     }
 
     const assetImports: Insertable<AssetTable>[] = [];
-    await Promise.all(
-      job.paths.map(async (path) => {
-        try {
-          const asset = await this.processEntity(path, library.ownerId, job.libraryId);
-          assetImports.push(asset);
-        } catch (error) {
-          this.logger.error(`Error processing ${path} for library ${job.libraryId}: ${error}`);
-        }
-      }),
-    );
+    const owner = await this.userRepository.get(library.ownerId, {});
+    for (const filePath of job.paths) {
+      try {
+        assetImports.push(await this.processEntity(filePath, library.ownerId, job.libraryId, owner?.uploadRoot));
+      } catch (error) {
+        this.logger.error(`Error processing ${filePath} for library ${job.libraryId}: ${error}`);
+      }
+    }
 
     const assetIds = await this.assetRepository.createAll(assetImports);
 
@@ -409,11 +428,15 @@ export class LibraryService extends BaseService {
     return JobStatus.Success;
   }
 
-  private async processEntity(filePath: string, ownerId: string, libraryId: string) {
+  private async processEntity(filePath: string, ownerId: string, libraryId: string, uploadRoot?: string | null) {
     const assetPath = path.normalize(filePath);
     const stat = await this.storageRepository.stat(assetPath);
 
+    const fingerprint = isInsideUploadRoot(assetPath, uploadRoot)
+      ? await readFingerprint(assetPath, stat, this.cryptoRepository, this.storageRepository)
+      : undefined;
     return {
+      ...fingerprint,
       ownerId,
       libraryId,
       checksum: this.cryptoRepository.hashSha1(`path:${assetPath}`),
@@ -502,9 +525,15 @@ export class LibraryService extends BaseService {
       assets.map((asset) => this.storageRepository.stat(asset.originalPath).catch(() => null)),
     );
 
+    const owner = assets.length > 0 ? await this.userRepository.get(assets[0].ownerId, {}) : undefined;
     for (let i = 0; i < assets.length; i++) {
       const asset = assets[i];
       const stat = stats[i];
+      const eligible =
+        asset.ownerId === owner?.id &&
+        isInsideUploadRoot(asset.originalPath, owner?.uploadRoot) &&
+        isInLibrary(asset.originalPath);
+      await this.refreshFingerprint(asset, eligible ? stat : null);
       const action = this.checkExistingAsset(asset, stat);
       switch (action) {
         case AssetSyncResult.DO_NOTHING: {
@@ -571,6 +600,32 @@ export class LibraryService extends BaseService {
     );
 
     return JobStatus.Success;
+  }
+
+  private async refreshFingerprint(
+    asset: { id: string; originalPath: string; externalFileVersion: string | null },
+    stat: Stats | null,
+  ) {
+    if (stat && fileVersion(stat) === asset.externalFileVersion) {
+      return;
+    }
+
+    let fingerprint;
+    if (stat) {
+      try {
+        fingerprint = await readFingerprint(asset.originalPath, stat, this.cryptoRepository, this.storageRepository);
+      } catch (error) {
+        this.logger.warn(`Cannot index ${asset.originalPath}: ${error}`);
+      }
+    }
+    if (fingerprint || asset.externalFileVersion) {
+      await this.libraryRepository.setFingerprint(
+        asset.id,
+        asset.originalPath,
+        asset.externalFileVersion,
+        fingerprint ?? { externalContentChecksum: null, externalFileVersion: null },
+      );
+    }
   }
 
   private checkExistingAsset(

@@ -53,6 +53,8 @@ export class AssetFactory {
       updateId: newUuidV7(),
       status: AssetStatus.Active,
       checksum: newSha1(),
+      externalContentChecksum: null,
+      externalFileVersion: null,
       checksumAlgorithm: ChecksumAlgorithm.sha1File,
       duplicateId: null,
       duration: null,

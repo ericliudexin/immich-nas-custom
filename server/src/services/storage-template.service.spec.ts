@@ -312,6 +312,30 @@ describe(StorageTemplateService.name, () => {
       );
     });
 
+    it('adds +1 to a date filename occupied by a different upload inside the account root', async () => {
+      const uploadRoot = path.resolve('/external/photos');
+      const user = UserFactory.create({ uploadRoot });
+      const time = new Date(2026, 10, 15, 12, 4, 5);
+      const asset = AssetFactory.from({
+        originalPath: path.join(uploadRoot, 'staged.jpg'),
+        originalFileName: 'phone.jpg',
+        fileCreatedAt: time,
+      })
+        .owner(user)
+        .exif()
+        .build();
+      const config = structuredClone(defaults);
+      config.storageTemplate.template = '{{y}}/{{MM}}/{{y}}-{{MM}}-{{dd}} {{HH}}.{{mm}}.{{ss}}';
+      sut.onConfigInit({ newConfig: config });
+      const stem = path.join(uploadRoot, '2026', '11', '2026-11-15 12.04.05');
+      mocks.storage.checkFileExists.mockImplementation((file) => Promise.resolve(file === stem + '.jpg'));
+      mocks.user.get.mockResolvedValue(user);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
+      const move = vitest.spyOn(sut['storageCore'], 'moveFile').mockResolvedValue();
+      await sut.handleMigrationSingle({ id: asset.id });
+      expect(move).toHaveBeenCalledWith(expect.objectContaining({ newPath: stem + '+1.jpg' }));
+    });
+
     it('leaves scanned external-library assets inside the configured root in place', async () => {
       const uploadRoot = path.resolve('/external/photos');
       const user = UserFactory.create({ uploadRoot });

@@ -999,7 +999,8 @@ describe(LibraryService.name, () => {
 
         mocks.library.get.mockResolvedValue(library);
         mocks.library.getAll.mockResolvedValue([library]);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        mocks.asset.filterNewExternalAssetPaths.mockResolvedValue(['/foo/photo.jpg']);
+        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(undefined);
         mocks.storage.watch.mockImplementation(makeMockWatcher({ items: [{ event: 'add', value: '/foo/photo.jpg' }] }));
 
         await sut.watchAll();
@@ -1026,11 +1027,8 @@ describe(LibraryService.name, () => {
         await sut.watchAll();
 
         expect(mocks.job.queue).toHaveBeenCalledWith({
-          name: JobName.LibrarySyncFiles,
-          data: {
-            libraryId: library.id,
-            paths: ['/foo/photo.jpg'],
-          },
+          name: JobName.LibrarySyncAssets,
+          data: expect.objectContaining({ libraryId: library.id, assetIds: [expect.any(String)] }),
         });
       });
 

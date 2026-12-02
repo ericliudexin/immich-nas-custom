@@ -62,10 +62,15 @@ export function getTemplateRoot(
     return StorageCore.getLibraryFolder({ id: ownerId, storageLabel });
   }
 
-  if (uploadRoot && path.isAbsolute(uploadRoot) && path.isAbsolute(originalPath)) {
-    const relative = path.relative(uploadRoot, originalPath);
-    if (relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
-      return uploadRoot;
-    }
+  if (isInsideUploadRoot(originalPath, uploadRoot)) {
+    return uploadRoot;
   }
+}
+
+export function isInsideUploadRoot(originalPath: string, uploadRoot?: string | null): uploadRoot is string {
+  if (!uploadRoot || !path.isAbsolute(uploadRoot) || !path.isAbsolute(originalPath)) {
+    return false;
+  }
+  const relative = path.relative(uploadRoot, originalPath);
+  return !!relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
