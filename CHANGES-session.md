@@ -10,7 +10,7 @@
 | 功能 | 定制代码 | 合并后重点验证 |
 |---|---|---|
 | 智能相册 | `SmartAlbumService`、`SmartAlbumRepository` | 定时及资产创建任务都能入队。同步失败时内容和封面一起回滚，人工编辑过的授权得以保留。 |
-| 账号上传目录 | `services/shared/upload-root.ts`、编辑页旁的 `AccountSettings.svelte` | 头像走默认路径，自定义目录不可写时报错，存储模板跳过外部原图。 |
+| 账号上传目录 | `services/shared/upload-root.ts`、编辑页旁的 `AccountSettings.svelte` | 头像走默认路径，自定义目录不可写时报错，账号目录中的上传按模板整理，外部图库原图跳过。 |
 | AI 排除 | `MlPolicyService`、`MlPolicyRepository` | 新增的 AI 任务也要检查账号设置。批量入队筛选账号，推理途中关闭 AI 后写回时再次检查。 |
 | 删号保留文件 | `UserService` 的删号任务和对应测试 | 删除账号记录后，原图、动态照片及其他账号文件仍在磁盘上。 |
 
@@ -35,13 +35,13 @@
 | DTO | `server/src/dtos/user.dto.ts`：`UserAdminCreate/Update/Response` 各加可选字段，`mapUserAdmin` 带出；`UserResponseSchema`/`UserUpdateMeDto` 未动 |
 | 校验 | 新增 `server/src/utils/path.ts::validateAbsoluteDir`（绝对路径 → 非 media 内 → 存在 → 目录 → 可写）；`server/src/services/library.service.ts` 改为调用公共函数并保留原有消息；`server/src/services/user-admin.service.ts` 在 create/update 用 `requireWrite: true` 校验 |
 | 存储 | `AssetMediaService.getUploadFolder` 读取账号的 `uploadRoot` 并校验目录；上传中间件直接写入该目录，沿用上传文件名规则。目录不可用时拒绝上传 |
-| 原图保留 | 存储模板迁移跳过 media location 之外的原图。彻底删除账号时只删除数据库记录，标准目录和自定义目录里的文件均保留 |
+| 原图保留 | 账号上传目录内的上传资产按模板整理。外部图库资产，以及未落在当前账号上传目录或托管目录的原图，继续跳过。彻底删除账号时只删除数据库记录，标准目录和自定义目录里的文件均保留 |
 | Web | `web/src/routes/admin/users/[id]/edit/+page.svelte` 加「上传根目录」输入框 + 错误内联；`i18n/en.json`、`i18n/zh_Hans.json` |
 | 测试 | `asset-media.service.spec.ts`、`storage.core.spec.ts`、`storage-template.service.spec.ts`、`user.service.spec.ts`、`user-admin.service.spec.ts` |
 
 **测试期间修正**：`storage-template.service.spec.ts` 的 EXDEV 用例资产路径 `/path/to/original.jpg` 在 media 外，被新守卫正确跳过，改为 `/data/upload/original.jpg`。
 
-**行为**：关闭全局存储模板时自定义目录仍生效，文件直接存入配置目录。批量模板迁移仍按原有托管目录规则执行，不使用账号的自定义上传根。
+**行为**：关闭全局存储模板时自定义目录仍生效，文件直接存入配置目录。启用模板时，单项和批量任务均按资产所在位置选择根目录：当前账号上传目录内的上传就地整理，原托管目录内的资产仍在托管库内整理。
 
 **编辑账号**：仅当保存新的非空上传根时校验目录；已有目录不可用时仍可修改其他账号设置，也可清除目录配置。
 

@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import path from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { UploadFieldName } from 'src/dtos/asset-media.dto.js';
 import { StorageFolder } from 'src/enum.js';
@@ -49,4 +50,22 @@ export async function getUploadFolder(
       : StorageCore.getNestedFolder(StorageFolder.Upload, userId, uuid);
   storageRepository.mkdirSync(folder);
   return folder;
+}
+
+export function getTemplateRoot(
+  originalPath: string,
+  ownerId: string,
+  storageLabel: string | null,
+  uploadRoot?: string | null,
+) {
+  if (StorageCore.isImmichPath(originalPath)) {
+    return StorageCore.getLibraryFolder({ id: ownerId, storageLabel });
+  }
+
+  if (uploadRoot && path.isAbsolute(uploadRoot) && path.isAbsolute(originalPath)) {
+    const relative = path.relative(uploadRoot, originalPath);
+    if (relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+      return uploadRoot;
+    }
+  }
 }

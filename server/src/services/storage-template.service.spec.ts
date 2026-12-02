@@ -279,11 +279,60 @@ describe(StorageTemplateService.name, () => {
       expect(mocks.asset.update).not.toHaveBeenCalled();
     });
 
+    it.each(['single', 'bulk'])('applies the year/month template within the account upload root (%s)', async (mode) => {
+      const uploadRoot = path.resolve('/external/photos');
+      const user = UserFactory.create({ uploadRoot });
+      const asset = AssetFactory.from({
+        originalPath: path.join(uploadRoot, 'upload-id.jpg'),
+        originalFileName: 'phone.jpg',
+        fileCreatedAt: new Date('2026-11-15T12:00:00Z'),
+      })
+        .owner(user)
+        .exif()
+        .build();
+      const config = structuredClone(defaults);
+      config.storageTemplate.template = '{{y}}/{{MM}}/{{filename}}';
+      sut.onConfigInit({ newConfig: config });
+      const move = vitest.spyOn(sut['storageCore'], 'moveFile').mockResolvedValue();
+      mocks.user.get.mockResolvedValue(user);
+      mocks.user.getList.mockResolvedValue([user]);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
+      mocks.assetJob.streamForStorageTemplateJob.mockReturnValue(makeStream([getForStorageTemplate(asset)]));
+
+      if (mode === 'single') {
+        await sut.handleMigrationSingle({ id: asset.id });
+      } else {
+        await sut.handleMigration();
+      }
+      expect(move).toHaveBeenCalledWith(
+        expect.objectContaining({
+          oldPath: asset.originalPath,
+          newPath: path.join(uploadRoot, '2026', '11', 'phone.jpg'),
+        }),
+      );
+    });
+
+    it('leaves scanned external-library assets inside the configured root in place', async () => {
+      const uploadRoot = path.resolve('/external/photos');
+      const user = UserFactory.create({ uploadRoot });
+      const asset = AssetFactory.from({ originalPath: path.join(uploadRoot, 'existing.jpg'), isExternal: true })
+        .owner(user)
+        .exif()
+        .build();
+      mocks.user.get.mockResolvedValue(user);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
+      const move = vitest.spyOn(sut['storageCore'], 'moveFile').mockResolvedValue();
+
+      await sut.handleMigrationSingle({ id: asset.id });
+
+      expect(move).not.toHaveBeenCalled();
+    });
+
     it('should not move an asset whose original path is outside of the media location', async () => {
       const mediaLocation = path.resolve('/data');
       StorageCore.setMediaLocation(mediaLocation);
 
-      const user = UserFactory.create();
+      const user = UserFactory.create({ uploadRoot: path.resolve('/external/photo') });
       const asset = AssetFactory.from({ originalPath: path.resolve('/external/photos/IMG_1.jpg') })
         .owner(user)
         .exif()
