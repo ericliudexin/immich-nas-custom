@@ -396,7 +396,7 @@ export class PersonService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId))) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId, asset.id))) {
       return JobStatus.Skipped;
     }
 
@@ -440,7 +440,7 @@ export class PersonService extends BaseService {
     }
     const faceIdsToRemove = [...mlFaceIds];
 
-    const saved = await this.mlPolicy.withEnabled(asset.ownerId, async () => {
+    const saved = await this.mlPolicy.withEnabled(asset.ownerId, asset.id, async () => {
       if (facesToAdd.length > 0 || faceIdsToRemove.length > 0 || embeddings.length > 0) {
         await this.personRepository.refreshFaces(facesToAdd, faceIdsToRemove, embeddings);
       }
@@ -594,7 +594,7 @@ export class PersonService extends BaseService {
       }
 
       const { ownerId, clusterGroupId } = face.asset;
-      if (await this.mlPolicy.isExcluded(ownerId)) {
+      if (await this.mlPolicy.isExcluded(ownerId, face.assetId)) {
         return JobStatus.Skipped;
       }
 
@@ -637,7 +637,7 @@ export class PersonService extends BaseService {
         personGroupId = matchWithPerson?.personGroupId ?? undefined;
       }
 
-      return this.mlPolicy.withEnabled(ownerId, async () => {
+      return this.mlPolicy.withEnabled(ownerId, face.assetId, async () => {
         if (!personGroupId && isCore) {
           const group = await this.personRepository.createGroup(ownerId);
           personGroupId = group.id;

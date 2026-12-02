@@ -94,6 +94,24 @@ export const UserAdminCreateSchema = z
 
 export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
 
+const mlFolder = z
+  .string()
+  .trim()
+  .min(1)
+  .max(4096)
+  .refine(
+    (value) => value.startsWith('/') && !value.includes('\0') && !value.split('/').includes('..'),
+    'Expected an absolute container folder without ..',
+  )
+  .transform(
+    (value) =>
+      '/' +
+      value
+        .split('/')
+        .filter((part) => part && part !== '.')
+        .join('/'),
+  );
+
 const UserAdminUpdateSchema = z
   .object({
     email: toEmail.optional().describe('User email'),
@@ -103,6 +121,11 @@ const UserAdminUpdateSchema = z
     avatarColor: UserAvatarColorSchema.nullish(),
     storageLabel: z.string().pipe(sanitizeFilename).nullish().describe('Storage label'),
     uploadRoot: z.string().nullish().describe('Absolute path where new uploads are stored'),
+    mlExcludedFolders: z
+      .array(mlFolder)
+      .max(256)
+      .transform((folders) => [...new Set(folders)])
+      .optional(),
     excludeFromMl: z.boolean().optional().describe('Exclude this user from machine learning processing'),
     shouldChangePassword: z.boolean().optional().describe('Require password change on next login'),
     quotaSizeInBytes: z.int().min(0).nullish().describe('Storage quota in bytes'),
@@ -127,6 +150,7 @@ const UserAdminResponseSchema = UserResponseSchema.extend({
     .meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
   storageLabel: z.string().nullable().describe('Storage label'),
   uploadRoot: z.string().nullable().describe('Absolute path where new uploads are stored'),
+  mlExcludedFolders: z.array(z.string()),
   excludeFromMl: z.boolean().describe('Exclude this user from machine learning processing'),
   shouldChangePassword: z.boolean().describe('Require password change on next login'),
   isAdmin: z.boolean().describe('Is admin user'),
@@ -153,6 +177,7 @@ export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
     clusterGroupId: entity.clusterGroupId,
     storageLabel: entity.storageLabel,
     uploadRoot: entity.uploadRoot,
+    mlExcludedFolders: entity.mlExcludedFolders,
     excludeFromMl: entity.excludeFromMl,
     shouldChangePassword: entity.shouldChangePassword,
     isAdmin: entity.isAdmin,

@@ -346,7 +346,7 @@ export class DuplicateService extends BaseService {
         return JobStatus.Skipped;
       }
 
-      return this.mlPolicy.withEnabled(asset.ownerId, async () => {
+      return this.mlPolicy.withEnabled(asset.ownerId, asset.id, async () => {
         if (!asset.embedding) {
           this.logger.debug(`Asset ${id} is missing embedding`);
           return JobStatus.Failed;

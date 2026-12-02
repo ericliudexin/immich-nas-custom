@@ -96,7 +96,7 @@ export class UserAdminService extends BaseService {
     }
 
     const update = { ...dto, ...root, updatedAt: new Date() };
-    if (dto.excludeFromMl === true) {
+    if (dto.excludeFromMl === true || dto.mlExcludedFolders !== undefined) {
       const { user: updatedUser, thumbnails } = await this.mlPolicy.excludeAndClear(user.id, update);
       if (thumbnails.length > 0) {
         await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: thumbnails } });

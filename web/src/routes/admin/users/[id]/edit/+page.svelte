@@ -27,6 +27,7 @@
   let storageLabel = $derived(user.storageLabel || '');
   let uploadRoot = $derived(user.uploadRoot || '');
   let excludeFromMl = $derived(user.excludeFromMl ?? false);
+  let folders = $derived((user.mlExcludedFolders ?? []).join('\n'));
   const previousQuota = $derived(user.quotaSizeInBytes);
 
   let quotaSize = $derived(
@@ -59,6 +60,14 @@
             name,
             storageLabel,
             ...(uploadRootChanged ? { uploadRoot: uploadRoot || null } : {}),
+            ...(folders !== (user.mlExcludedFolders ?? []).join('\n')
+              ? {
+                  mlExcludedFolders: folders
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean),
+                }
+              : {}),
             excludeFromMl,
             quotaSizeInBytes: quotaSizeBytes,
             isAdmin,
@@ -102,7 +111,7 @@
     </Link>
   </Text>
 
-  <AccountSettings bind:uploadRoot bind:excludeFromMl {uploadRootError} />
+  <AccountSettings bind:uploadRoot bind:excludeFromMl bind:folders {uploadRootError} />
 
   {#if user.id !== authManager.user.id}
     <Field label={$t('admin.admin_user')}>

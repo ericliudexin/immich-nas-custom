@@ -31,6 +31,7 @@ export class UserFactory {
       updatedAt: newDate(),
       storageLabel: null,
       uploadRoot: null,
+      mlExcludedFolders: [],
       excludeFromMl: false,
       name: 'Test User',
       quotaSizeInBytes: null,

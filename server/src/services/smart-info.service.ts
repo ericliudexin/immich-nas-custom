@@ -98,7 +98,7 @@ export class SmartInfoService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId))) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId, asset.id))) {
       return JobStatus.Skipped;
     }
 
@@ -115,7 +115,7 @@ export class SmartInfoService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    return this.mlPolicy.withEnabled(asset.ownerId, async () => {
+    return this.mlPolicy.withEnabled(asset.ownerId, asset.id, async () => {
       await this.searchRepository.upsert(asset.id, embedding);
       return JobStatus.Success;
     });

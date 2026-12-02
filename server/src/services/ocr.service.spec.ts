@@ -65,7 +65,7 @@ describe(OcrService.name, () => {
       const excluded = AssetFactory.create();
       const kept = AssetFactory.create();
       mocks.assetJob.streamForOcrJob.mockReturnValue(makeStream([excluded, kept]));
-      mocks.mlPolicy.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
+      mocks.mlPolicy.getExcludedAssetIds.mockResolvedValue([excluded.id]);
 
       await sut.handleQueueOcr({ force: false });
 

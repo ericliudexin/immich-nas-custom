@@ -486,6 +486,8 @@
     "user_delete_immediately": "<b>{user}</b> 的帳號與項目將 <b>立即</b> 排入永久刪除佇列。",
     "user_delete_immediately_checkbox": "立即將使用者與項目排入永久刪除佇列",
     "user_details": "使用者詳細資訊",
+    "user_ml_folders": "排除 AI 分析的資料夾",
+    "user_ml_folders_hint": "每行填寫一個容器內的絕對路徑。儲存後會清除這些資料夾及其子資料夾的 AI 結果，並略過後續分析。啟用帳號開關會排除所有資料夾。",
     "user_management": "使用者管理",
     "user_password_has_been_reset": "使用者密碼已重設：",
     "user_password_reset_description": "請將臨時密碼提供給該使用者，並告知他們在下次登入時需要變更密碼。",

@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import type { Kysely, Updateable } from 'kysely';
+import { sql, type Kysely, type Updateable } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { GenerateSql } from 'src/decorators.js';
 import { SourceType } from 'src/enum.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import type { DB } from 'src/schema/index.js';
 import type { UserTable } from 'src/schema/tables/user.table.js';
 import { anyUuid } from 'src/utils/database.js';
+
+function folderMatches(folders: ReturnType<typeof sql.ref> | string[]) {
+  return sql<boolean>`EXISTS (SELECT 1 FROM unnest(${folders}::text[]) AS folder WHERE starts_with("asset"."originalPath", rtrim(folder, '/') || '/'))`;
+}
 
 @Injectable()
 export class MlPolicyRepository {
@@ -15,26 +18,35 @@ export class MlPolicyRepository {
     private users: UserRepository,
   ) {}
 
-  @GenerateSql()
-  getExcludedFromMlIds() {
+  private excludedAssets() {
     return this.db
-      .selectFrom('user')
-      .select('user.id')
-      .where('user.excludeFromMl', '=', true)
-      .execute()
-      .then((users) => users.map(({ id }) => id));
+      .selectFrom('asset')
+      .innerJoin('user', 'user.id', 'asset.ownerId')
+      .select('asset.id')
+      .where((eb) => eb.or([eb('user.excludeFromMl', '=', true), folderMatches(sql.ref('user.mlExcludedFolders'))]));
   }
 
-  async isExcludedFromMl(id: string): Promise<boolean> {
-    const user = await this.db.selectFrom('user').select('excludeFromMl').where('id', '=', id).executeTakeFirst();
-    return user?.excludeFromMl ?? true;
+  async getExcludedAssetIds(ids: string[]) {
+    const rows = await this.excludedAssets().where('asset.id', '=', anyUuid(ids)).execute();
+    return rows.map(({ id }) => id);
+  }
+
+  async isExcludedFromMl(ownerId: string, assetId: string) {
+    return !!(await this.excludedAssets()
+      .where('asset.ownerId', '=', ownerId)
+      .where('asset.id', '=', assetId)
+      .executeTakeFirst());
   }
 
   async updateAndClearMlResults(id: string, dto: Updateable<UserTable>) {
     return this.db.transaction().execute(async (trx) => {
       const user = await this.users.update(id, dto, trx);
-      const assets = trx.selectFrom('asset').select('id').where('ownerId', '=', id);
-      const faces = trx.selectFrom('asset_face').where('ownerId', '=', id);
+      const assets = trx
+        .selectFrom('asset')
+        .select('id')
+        .where('ownerId', '=', id)
+        .$if(!user.excludeFromMl, (qb) => qb.where(folderMatches(user.mlExcludedFolders)));
+      const faces = trx.selectFrom('asset_face').where('assetId', 'in', assets);
       const mlFaces = faces.where('sourceType', '=', SourceType.MachineLearning);
       const groups = await mlFaces.select('personGroupId').distinct().where('personGroupId', 'is not', null).execute();
 
@@ -51,7 +63,7 @@ export class MlPolicyRepository {
       await trx
         .updateTable('asset')
         .set({ duplicateId: null })
-        .where('ownerId', '=', id)
+        .where('id', 'in', assets)
         .where('duplicateId', 'is not', null)
         .execute();
       await trx

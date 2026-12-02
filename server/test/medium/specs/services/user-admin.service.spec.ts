@@ -11,6 +11,41 @@ import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 describe(UserAdminService.name, () => {
+  it('excludes only descendants of a configured folder for its owner', async () => {
+    const database = await getKyselyDB();
+    const { sut, ctx } = newMediumService(UserAdminService, {
+      database,
+      real: [MlPolicyService, DatabaseRepository, UserRepository],
+      mock: [JobRepository, LoggingRepository],
+    });
+    const { user } = await ctx.newUser();
+    const { user: other } = await ctx.newUser({ isAdmin: true });
+    const auth = factory.auth({ user: { id: other.id, isAdmin: true } });
+    const dir = '/eric/photo/私_%';
+    const create = async (ownerId: string, originalPath: string) => {
+      const { result } = await ctx.newAsset({ ownerId, originalPath });
+      await ctx.newAssetOcr([{ assetId: result.id, text: 'sample', textScore: 0.9 }]);
+      return result.id;
+    };
+    const nested = await create(user.id, dir + '/a/1.jpg');
+    const sibling = await create(user.id, dir + '2/2.jpg');
+    const foreign = await create(other.id, dir + '/3.jpg');
+    const policy = ctx.get(MlPolicyService);
+    await expect(sut.update(auth, user.id, { mlExcludedFolders: [dir] })).resolves.toMatchObject({
+      mlExcludedFolders: [dir],
+    });
+    expect(await policy.eligibleAssetIds([nested, sibling, foreign])).toEqual([sibling, foreign]);
+    expect(await policy.isExcluded(user.id, nested)).toBe(true);
+    const results = await database
+      .selectFrom('asset_ocr')
+      .select('assetId')
+      .where('assetId', 'in', [nested, sibling, foreign])
+      .execute();
+    expect(results.map((row) => row.assetId).sort()).toEqual([sibling, foreign].sort());
+    await sut.update(auth, user.id, { mlExcludedFolders: [] });
+    expect(await policy.isExcluded(user.id, nested)).toBe(false);
+  });
+
   it('clears AI results for the excluded account and preserves its originals, manual faces, and other accounts', async () => {
     const database = await getKyselyDB();
     const { sut, ctx } = newMediumService(UserAdminService, {

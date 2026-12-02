@@ -735,7 +735,7 @@ describe(AssetService.name, () => {
       const asset = AssetFactory.create({ id: 'asset-1' });
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
       mocks.asset.getByIds.mockResolvedValue([asset]);
-      mocks.mlPolicy.getExcludedFromMlIds.mockResolvedValue([asset.ownerId]);
+      mocks.mlPolicy.getExcludedAssetIds.mockResolvedValue([asset.id]);
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_FACES });
 

@@ -842,7 +842,7 @@ describe(PersonService.name, () => {
       const excluded = AssetFactory.create();
       const kept = AssetFactory.create();
       mocks.assetJob.streamForDetectFacesJob.mockReturnValue(makeStream([excluded, kept]));
-      mocks.mlPolicy.getExcludedFromMlIds.mockResolvedValue([excluded.ownerId]);
+      mocks.mlPolicy.getExcludedAssetIds.mockResolvedValue([excluded.id]);
 
       await sut.handleQueueDetectFaces({ force: false });
 

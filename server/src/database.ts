@@ -148,6 +148,7 @@ export type UserAdmin = User & {
   clusterGroupId: string;
   storageLabel: string | null;
   uploadRoot: string | null;
+  mlExcludedFolders: string[];
   excludeFromMl: boolean;
   shouldChangePassword: boolean;
   isAdmin: boolean;
@@ -425,6 +426,7 @@ export const columns = {
     'storageLabel',
     'uploadRoot',
     'excludeFromMl',
+    'mlExcludedFolders',
     'quotaSizeInBytes',
     'quotaUsageInBytes',
   ],

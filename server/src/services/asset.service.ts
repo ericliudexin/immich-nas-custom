@@ -464,9 +464,7 @@ export class AssetService extends BaseService {
 
     const jobs: JobItem[] = [];
     const assetIds =
-      dto.name === AssetJobName.REFRESH_FACES
-        ? await this.mlPolicy.eligibleAssetIds(dto.assetIds, this.assetRepository)
-        : dto.assetIds;
+      dto.name === AssetJobName.REFRESH_FACES ? await this.mlPolicy.eligibleAssetIds(dto.assetIds) : dto.assetIds;
 
     for (const id of assetIds) {
       switch (dto.name) {

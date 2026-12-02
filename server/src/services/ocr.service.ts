@@ -39,13 +39,13 @@ export class OcrService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId))) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId, id))) {
       return JobStatus.Skipped;
     }
 
     const ocrResults = await this.machineLearningRepository.ocr(asset.previewFile, machineLearning.ocr);
     const { ocrDataList, searchText } = this.parseOcrResults(id, ocrResults);
-    const saved = await this.mlPolicy.withEnabled(asset.ownerId, async () => {
+    const saved = await this.mlPolicy.withEnabled(asset.ownerId, id, async () => {
       await this.ocrRepository.upsert(id, ocrDataList, searchText);
       await this.assetRepository.upsertJobStatus({ assetId: id, ocrAt: new Date() });
     });
