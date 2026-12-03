@@ -82,7 +82,7 @@ it('backfills legacy paths, syncs file hashes before upload and invalidates repl
     await libraryService.handleSyncFiles({ libraryId: library.id, paths: [copy] });
     const rows = await sync();
     expect(rows).toHaveLength(2);
-    expect(rows.every((row) => row.checksum.equals(hash))).toBe(true);
+    expect(rows.filter((row) => row.checksum.equals(hash))).toHaveLength(1);
     await scan(rows.map((row) => row.id));
     const unchanged = await sync();
     expect(unchanged.find((row) => row.id === legacy.id)?.updateId).toBe(
@@ -108,6 +108,18 @@ it('backfills legacy paths, syncs file hashes before upload and invalidates repl
       data: { files: [temporaryUpload, undefined] },
     });
     expect(await sync()).toHaveLength(2);
+
+    const { result: managed } = await ctx.newAsset({ ownerId: user.id, checksum: hash });
+    expect((await sync()).filter((row) => row.checksum.equals(hash)).map((row) => row.id)).toEqual([managed.id]);
+    await ctx.get(AssetRepository).remove(managed);
+
+    const beforeRootChange = new Map((await sync()).map((row) => [row.id, row.updateId]));
+    await ctx.get(UserRepository).update(user.id, { uploadRoot: null });
+    const afterRootChange = (await sync()).filter((row) => row.updateId !== beforeRootChange.get(row.id));
+    expect(afterRootChange).toHaveLength(2);
+    expect(afterRootChange.every((row) => !row.checksum.equals(hash))).toBe(true);
+    await ctx.get(UserRepository).update(user.id, { uploadRoot: root });
+
     await rm(copy);
     await writeFile(first, 'different bytes after file replacement');
     await expect(media.getUploadAssetIdByChecksum(auth, hash.toString('base64'))).resolves.toBeUndefined();

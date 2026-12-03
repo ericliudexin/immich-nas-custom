@@ -62,6 +62,7 @@ import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
 @Index({ columns: ['originalPath', 'libraryId'] })
 @Index({ columns: ['id', 'stackId'] })
 @Index({ columns: ['ownerId', 'updateId'] })
+@Index({ name: 'asset_owner_id_cover_idx', columns: ['ownerId', 'id'] })
 @Index({
   name: 'asset_originalFilename_trigram_idx',
   using: 'gin',

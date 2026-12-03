@@ -181,6 +181,26 @@ export class UserRepository {
   }
 
   update(id: string, dto: Updateable<UserTable>, db = this.db) {
+    if (dto.uploadRoot === undefined) {
+      return this.updateUser(id, dto, db);
+    }
+
+    const updateUploadRoot = async (tx: Kysely<DB>) => {
+      const user = await this.updateUser(id, dto, tx);
+      // Reissue checksums for assets in both the previous and the new upload root.
+      await tx
+        .updateTable('asset')
+        .set({ updatedAt: new Date() })
+        .where('ownerId', '=', asUuid(id))
+        .where('externalContentChecksum', 'is not', null)
+        .execute();
+      return user;
+    };
+
+    return db.isTransaction ? updateUploadRoot(db) : db.transaction().execute(updateUploadRoot);
+  }
+
+  private updateUser(id: string, dto: Updateable<UserTable>, db: Kysely<DB>) {
     return db
       .updateTable('user')
       .set(dto)

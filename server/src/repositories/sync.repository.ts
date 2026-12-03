@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import { sep } from 'node:path';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { MemoryType } from 'src/enum.js';
+import { AssetStatus, MemoryType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import type { SyncAck } from 'src/types.js';
 
@@ -202,7 +203,9 @@ class AlbumAssetSync extends BaseSync {
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
     return this.backfillQuery('album_asset', options)
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
-      .select(columns.syncAlbumAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAlbumAsset.filter((column) => column !== 'asset.checksum'))
+      .select(syncAssetChecksum(userId))
       .select((eb) =>
         eb
           .case()
@@ -222,7 +225,9 @@ class AlbumAssetSync extends BaseSync {
     const userId = options.userId;
     return this.upsertQuery('asset', options)
       .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
-      .select(columns.syncAlbumAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAlbumAsset.filter((column) => column !== 'asset.checksum'))
+      .select(syncAssetChecksum(userId))
       .select((eb) =>
         eb
           .case()
@@ -245,7 +250,9 @@ class AlbumAssetSync extends BaseSync {
     return this.upsertQuery('album_asset', options)
       .select('album_asset.updateId')
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
-      .select(columns.syncAlbumAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAlbumAsset.filter((column) => column !== 'asset.checksum'))
+      .select(syncAssetChecksum(userId))
       .select((eb) =>
         eb
           .case()
@@ -403,11 +410,38 @@ class AssetSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('asset', options)
-      .select(columns.syncAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAsset.filter((column) => column !== 'asset.checksum'))
       .select('asset.updateId')
-      .where('ownerId', '=', options.userId)
+      .select(syncAssetChecksum(options.userId))
+      .where('asset.ownerId', '=', options.userId)
       .stream();
   }
+}
+
+function syncAssetChecksum(userId: string) {
+  // The mobile backup query counts matching rows, so expose a content hash only once per owner.
+  return sql<Buffer>`CASE WHEN asset."ownerId" = ${userId} AND ${indexedUploadRootAsset('asset')}
+    AND NOT EXISTS (
+      SELECT 1 FROM asset AS managed
+      WHERE managed."ownerId" = asset."ownerId" AND managed."libraryId" IS NULL
+        AND managed.checksum = asset."externalContentChecksum"
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM asset AS candidate
+      WHERE candidate."ownerId" = asset."ownerId"
+        AND candidate."externalContentChecksum" = asset."externalContentChecksum"
+        AND candidate.id < asset.id AND ${indexedUploadRootAsset('candidate')}
+    )
+    THEN asset."externalContentChecksum" ELSE asset.checksum END`.as('checksum');
+}
+
+function indexedUploadRootAsset(alias: 'asset' | 'candidate') {
+  const column = (name: string) => sql.ref(`${alias}.${name}`);
+  return sql<boolean>`${column('isExternal')} AND NOT ${column('isOffline')}
+    AND ${column('deletedAt')} IS NULL AND ${column('status')} = ${AssetStatus.Active}
+    AND ${column('externalContentChecksum')} IS NOT NULL AND ${column('externalFileVersion')} IS NOT NULL
+    AND starts_with(${column('originalPath')}, rtrim("assetOwner"."uploadRoot", ${sep}) || ${sep})`;
 }
 
 class AuthUserSync extends BaseSync {
