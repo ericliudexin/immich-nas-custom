@@ -89,6 +89,7 @@ export interface EnvData {
       admin1: string;
       admin2: string;
       cities500: string;
+      cityNamesZhHans: string;
       countryInfo: string;
       naturalEarthCountriesPath: string;
     };
@@ -377,6 +378,7 @@ const getEnv = (): EnvData => {
         admin1: join(folders.geodata, 'admin1CodesASCII.txt'),
         admin2: join(folders.geodata, 'admin2Codes.txt'),
         cities500: join(folders.geodata, citiesFile),
+        cityNamesZhHans: join(folders.geodata, 'city-names.zh-Hans.json'),
         countryInfo: join(folders.geodata, 'countryInfo.txt'),
         naturalEarthCountriesPath: join(folders.geodata, 'ne_10m_admin_0_countries.geojson'),
       },
