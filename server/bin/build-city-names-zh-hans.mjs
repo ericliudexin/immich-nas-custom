@@ -8,11 +8,11 @@ if (!citiesFile || !outputFile || alternateNamesFiles.length === 0) {
 }
 
 const lines = (file) => createInterface({ input: createReadStream(file), crlfDelay: Infinity });
-const cityIds = new Set();
+const cityCountries = new Map();
 for await (const line of lines(citiesFile)) {
-  const [id] = line.split('\t', 1);
+  const [id, , , , , , , , country] = line.split('\t', 9);
   if (/^[1-9]\d*$/.test(id)) {
-    cityIds.add(id);
+    cityCountries.set(id, country);
   }
 }
 
@@ -20,18 +20,26 @@ const localePriority = new Map([
   ['zh-hans', 3],
   ['zh-cn', 2],
   ['zh', 1],
+  ['zh-hant', -1],
+  ['zh-tw', -1],
+  ['zh-hk', -1],
 ]);
 const names = new Map();
 for (const file of alternateNamesFiles) {
   for await (const line of lines(file)) {
     const [, id, locale, rawName, preferred, short, colloquial, historic, , until] = line.split('\t', 10);
-    if (!cityIds.has(id) || !locale || colloquial === '1' || historic === '1' || until) {
+    if (!cityCountries.has(id) || locale === undefined || colloquial === '1' || historic === '1' || until) {
       continue;
     }
 
-    const language = localePriority.get(locale.toLowerCase());
     const name = rawName?.trim();
-    if (!language || !name || name.length > 200 || !/\p{Script=Han}/u.test(name)) {
+    if (!name || name.length > 200 || !/\p{Script=Han}/u.test(name)) {
+      continue;
+    }
+
+    const untaggedChineseName = locale === '' && cityCountries.get(id) === 'CN' && /^[\p{Script=Han}·]+$/u.test(name);
+    const language = localePriority.get(locale.toLowerCase()) ?? (untaggedChineseName ? 0 : undefined);
+    if (language === undefined) {
       continue;
     }
 
