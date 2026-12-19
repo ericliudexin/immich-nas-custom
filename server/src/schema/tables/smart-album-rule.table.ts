@@ -22,7 +22,7 @@ export class SmartAlbumRuleTable {
   @Column({ type: 'timestamp with time zone', nullable: true })
   endDate!: Timestamp | null;
 
-  @Column({ array: true, type: 'uuid' })
+  @Column({ array: true, type: 'uuid', default: [] })
   ownerIds!: string[];
 
   @CreateDateColumn()
