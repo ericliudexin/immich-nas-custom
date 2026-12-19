@@ -368,10 +368,10 @@ export class AlbumRepository {
   
   @returns Amount of updated album thumbnails or undefined when unknown
   */
-  async updateThumbnails(): Promise<number | undefined> {
+  async updateThumbnails(db = this.db, albumId?: string): Promise<number | undefined> {
     // Subquery for getting a new thumbnail.
 
-    const result = await this.db
+    const result = await db
       .updateTable('album')
       .set((eb) => ({
         albumThumbnailAssetId: this.updateThumbnailBuilder(eb)
@@ -379,6 +379,7 @@ export class AlbumRepository {
           .orderBy('asset.fileCreatedAt', 'desc')
           .limit(sql.lit(1)),
       }))
+      .$if(albumId !== undefined, (qb) => qb.where('album.id', '=', albumId!))
       .where((eb) =>
         eb.or([
           eb.and([

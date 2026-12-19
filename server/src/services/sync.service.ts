@@ -17,10 +17,16 @@ import { JobName, MemoryType, QueueName, SyncEntityType, SyncRequestType } from 
 import { SyncQueryOptions } from 'src/repositories/sync.repository.js';
 import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.table.js';
 import { BaseService } from 'src/services/base.service.js';
+import {
+  startSyncTiming,
+  stopSyncTiming,
+  writeSyncItem,
+  type SyncStreamTiming,
+} from 'src/services/shared/sync-timing.js';
 import type { SyncAck } from 'src/types.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
-import { ClientDisconnectedError, waitForDrain } from 'src/utils/response.js';
-import { SerializeOptions, fromAck, serialize, toAck } from 'src/utils/sync.js';
+import { ClientDisconnectedError } from 'src/utils/response.js';
+import { SerializeOptions, fromAck, toAck } from 'src/utils/sync.js';
 
 type CheckpointMap = Partial<Record<SyncEntityType, SyncAck>>;
 type AssetLike = Omit<SyncAssetV2, 'checksum' | 'thumbhash'> & {
@@ -52,10 +58,7 @@ export const send = async <T extends keyof SyncItem, D extends SyncItem[T]>(
     throw new ClientDisconnectedError();
   }
 
-  // indicates back pressure, so we wait for 'drain' event
-  if (!response.write(serialize(item))) {
-    await waitForDrain(response);
-  }
+  return writeSyncItem(response, item);
 };
 
 const sendEntityBackfillCompleteAck = async (response: Writable, ackType: SyncEntityType, id: string) => {
@@ -152,20 +155,30 @@ export class SyncService extends BaseService {
     }
 
     await using trx = await this.databaseRepository.transaction('repeatable read');
+    const timing = startSyncTiming(response, (message) => this.logger.log(message));
     try {
-      await this.streamInternal(auth, response, dto, trx);
+      await this.streamInternal(auth, response, dto, trx, timing);
     } catch (error) {
       if (!(error instanceof ClientDisconnectedError)) {
+        timing.report('error');
         throw error;
       }
 
       this.logger.debug('Client closed the connection');
+    } finally {
+      stopSyncTiming(response);
     }
 
     await trx.commit();
   }
 
-  private async streamInternal(auth: AuthDto, response: Writable, dto: SyncStreamDto, trx: TransactionHandle) {
+  private async streamInternal(
+    auth: AuthDto,
+    response: Writable,
+    dto: SyncStreamDto,
+    trx: TransactionHandle,
+    timing: SyncStreamTiming,
+  ) {
     const sessionId = sessionOrThrow(auth).id;
     const isPendingSyncReset = await this.sessionRepository.isPendingSyncReset(sessionId, trx);
     if (isPendingSyncReset) {
@@ -184,6 +197,7 @@ export class SyncService extends BaseService {
     }
 
     const { nowId } = await this.syncCheckpointRepository.getNow(trx);
+    timing.report('prepare');
     const options: SyncQueryOptions = { trx, nowId, userId: auth.user.id };
 
     const handlers: Record<SyncRequestType, () => Promise<void>> = {
@@ -225,9 +239,12 @@ export class SyncService extends BaseService {
       }
 
       const handler = handlers[type as keyof typeof handlers];
+      timing.startStage(type);
       await handler();
+      timing.finishStage();
     }
 
+    timing.startStage('complete');
     await send(response, { type: SyncEntityType.SyncCompleteV1, ids: [nowId], data: {} });
 
     response.end();

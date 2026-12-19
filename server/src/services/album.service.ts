@@ -381,7 +381,7 @@ export class AlbumService extends BaseService {
       throw new BadRequestException('User is owner');
     }
 
-    await this.albumUserRepository.update({ albumId: id, userId }, { role: dto.role });
+    await this.albumUserRepository.update({ albumId: id, userId }, { role: dto.role, smartAlbumManaged: false });
     this.resourceRepository.send({ userIds: getUserIds(album), changed: [Resource.album({ id })] });
   }
 

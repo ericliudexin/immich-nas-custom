@@ -61,10 +61,24 @@ export class AssetUploadRepository {
       .executeTakeFirst();
   }
 
+  getPendingFile(id: string, ownerId: string) {
+    return this.db
+      .selectFrom('asset_upload')
+      .select(['fileCreatedAt', 'sidecarPath', 'size', 'originalFileName'])
+      .where('id', '=', id)
+      .where('ownerId', '=', ownerId)
+      .executeTakeFirst();
+  }
+
   @GenerateSql({
     params: [DummyValue.UUID, AssetType.Image, { albumId: DummyValue.UUID, id: DummyValue.UUID }],
   })
-  complete(id: string, type: AssetType, sharedLink?: { albumId?: string | null; id: string }) {
+  complete(
+    id: string,
+    type: AssetType,
+    sharedLink?: { albumId?: string | null; id: string },
+    published?: { originalPath: string; sidecarPath?: string },
+  ) {
     let query = this.db
       .with('pending', (qb) =>
         qb
@@ -112,7 +126,7 @@ export class AssetUploadRepository {
                 'upload.ownerId',
                 'upload.checksum',
                 sql.lit(ChecksumAlgorithm.sha1File).as('checksumAlgorithm'),
-                'upload.path',
+                published ? eb.val(published.originalPath).as('path') : 'upload.path',
                 'upload.originalFileName',
                 sql.lit(type).as('type'),
                 'upload.fileCreatedAt',
@@ -159,7 +173,11 @@ export class AssetUploadRepository {
           .expression((eb) =>
             eb
               .selectFrom('upload')
-              .select(['upload.id', sql.lit(AssetFileType.Sidecar).as('type'), 'upload.sidecarPath'])
+              .select((eb) => [
+                'upload.id',
+                sql.lit(AssetFileType.Sidecar).as('type'),
+                published?.sidecarPath ? eb.val(published.sidecarPath).as('sidecarPath') : 'upload.sidecarPath',
+              ])
               .where('upload.sidecarPath', 'is not', null),
           ),
       )

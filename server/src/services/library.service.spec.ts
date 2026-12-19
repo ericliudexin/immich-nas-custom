@@ -19,6 +19,7 @@ import { ServiceMocks, expectResourceEvents, makeStream, newTestService } from '
 
 const newScanAsset = (originalPath: string, dto: Partial<LibraryScanAsset> = {}): LibraryScanAsset => ({
   id: originalPath,
+  externalFileVersion: null,
   originalPath,
   isOffline: false,
   status: AssetStatus.Active,
@@ -659,7 +660,7 @@ describe(LibraryService.name, () => {
 
         mocks.library.get.mockResolvedValue(library);
         mocks.library.getAll.mockResolvedValue([library]);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(undefined);
         mocks.storage.watch.mockImplementation(makeMockWatcher({ items: [{ event: 'add', value: '/foo/photo.jpg' }] }));
 
         await sut.watchAll();
@@ -678,20 +679,19 @@ describe(LibraryService.name, () => {
 
         mocks.library.get.mockResolvedValue(library);
         mocks.library.getAll.mockResolvedValue([library]);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        const asset = AssetFactory.create();
+        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(asset);
+        mocks.user.get.mockResolvedValue(undefined);
+        mocks.job.queueAll.mockResolvedValue();
         mocks.storage.watch.mockImplementation(
           makeMockWatcher({ items: [{ event: 'change', value: '/foo/photo.jpg' }] }),
         );
 
         await sut.watchAll();
 
-        expect(mocks.job.queue).toHaveBeenCalledWith({
-          name: JobName.LibrarySyncFiles,
-          data: {
-            libraryId: library.id,
-            paths: ['/foo/photo.jpg'],
-          },
-        });
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([
+          { name: JobName.SidecarCheck, data: { id: asset.id, source: 'upload' } },
+        ]);
       });
 
       it('should handle a file unlink event', async () => {

@@ -25,7 +25,9 @@ import {
   AssetType,
   AssetVisibility,
   CalendarHeatmapType,
+  ChecksumAlgorithm,
 } from 'src/enum.js';
+import { getExternalBackupCandidates, indexedByLibraryOrOwner } from 'src/repositories/external-content.js';
 import { DB } from 'src/schema/index.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
@@ -687,7 +689,12 @@ export class AssetRepository {
       .select(['id', 'checksum', 'deletedAt'])
       .where('ownerId', '=', asUuid(userId))
       .where('checksum', 'in', checksums)
+      .where('checksumAlgorithm', '=', ChecksumAlgorithm.sha1File)
       .execute();
+  }
+
+  getExternalBackupCandidates(ownerId: string, checksums: Buffer[]) {
+    return getExternalBackupCandidates(this.db, ownerId, checksums);
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.BUFFER] })
@@ -1101,11 +1108,25 @@ export class AssetRepository {
       .execute();
   }
 
+  async filterNewExternalAssetPaths(libraryId: string, paths: string[]) {
+    if (paths.length === 0) {
+      return [];
+    }
+    const existing = await this.db
+      .selectFrom('asset')
+      .select('originalPath')
+      .where('originalPath', 'in', paths)
+      .where(indexedByLibraryOrOwner(libraryId))
+      .execute();
+    const indexed = new Set(existing.map(({ originalPath }) => originalPath));
+    return paths.filter((path) => !indexed.has(path));
+  }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   getLibraryScanPage(libraryId: string, after: string) {
     return this.db
       .selectFrom('asset')
-      .select(['id', 'originalPath', 'isOffline', 'status', 'fileModifiedAt'])
+      .select(['id', 'originalPath', 'isOffline', 'status', 'fileModifiedAt', 'externalFileVersion'])
       .where('libraryId', '=', libraryId)
       .where('isExternal', '=', true)
       .where('originalPath', '>', after)

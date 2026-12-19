@@ -81,6 +81,7 @@ import { SessionTable } from 'src/schema/tables/session.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { SmartSearchTable } from 'src/schema/tables/smart-search.table.js';
+import { SmartAlbumRuleTable } from 'src/schema/tables/smart-album-rule.table.js';
 import { StackAuditTable } from 'src/schema/tables/stack-audit.table.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.table.js';
@@ -155,6 +156,7 @@ export class ImmichDatabase {
     SharedLinkAssetTable,
     SharedLinkTable,
     SmartSearchTable,
+    SmartAlbumRuleTable,
     StackTable,
     StackAuditTable,
     SessionSyncCheckpointTable,
@@ -291,6 +293,7 @@ export interface DB {
   shared_link_asset: SharedLinkAssetTable;
 
   smart_search: SmartSearchTable;
+  smart_album_rule: SmartAlbumRuleTable;
 
   stack: StackTable;
   stack_audit: StackAuditTable;

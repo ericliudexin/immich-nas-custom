@@ -1,0 +1,42 @@
+# Reviewed Chinese aliases from OpenStreetMap via Immich tiles.
+# https://www.openstreetmap.org/copyright
+# GeoNames alternate-name columns, followed by the source vector tile URL.
+local	1280006	zh-Hans	石鼓	1						https://tiles.immich.cloud/v1/14/12741/6921.mvt?v=20261121
+local	1280037	zh-Hans	莎车县	1						https://tiles.immich.cloud/v1/14/11707/6295.mvt?v=20261121
+local	1529574	zh-Hans	布尔津	1						https://tiles.immich.cloud/v1/14/12145/5715.mvt?v=20261121
+local	1550116	zh-Hans	涌溪乡	1						https://tiles.immich.cloud/v1/11/1640/864.mvt?v=20261121
+local	1735102	zh-Hans	峇六拜	1						https://tiles.immich.cloud/v1/14/12754/7950.mvt?v=20261121
+local	1782366	zh-Hans	亚依淡	1						https://tiles.immich.cloud/v1/14/12755/7945.mvt?v=20261121
+local	1794948	zh-Hans	石湾镇	1						https://tiles.immich.cloud/v1/11/1645/897.mvt?v=20261121
+local	1795058	zh-Hans	石阡县	1						https://tiles.immich.cloud/v1/14/13117/6888.mvt?v=20261121
+local	1800101	zh-Hans	南渡镇	1						https://tiles.immich.cloud/v1/14/13235/7123.mvt?v=20261121
+local	1806007	zh-Hans	蕉溪镇	1						https://tiles.immich.cloud/v1/14/13132/6910.mvt?v=20261121
+local	1806390	zh-Hans	岗东	1						https://tiles.immich.cloud/v1/14/13236/6867.mvt?v=20261121
+local	1806988	zh-Hans	华阴市	1						https://tiles.immich.cloud/v1/11/1650/814.mvt?v=20261121
+local	1811794	zh-Hans	独山县	1						https://tiles.immich.cloud/v1/11/1635/871.mvt?v=20261121
+local	1811831	zh-Hans	敦寨镇	1						https://tiles.immich.cloud/v1/14/13164/6940.mvt?v=20261121
+local	1812138	zh-Hans	东兴	1						https://tiles.immich.cloud/v1/11/1638/898.mvt?v=20261121
+local	1814853	zh-Hans	川硐街道	1						https://tiles.immich.cloud/v1/14/13162/6873.mvt?v=20261121
+local	1815494	zh-Hans	常信乡	1						https://tiles.immich.cloud/v1/14/13031/6280.mvt?v=20261121
+local	1816369	zh-Hans	碧口镇	1						https://tiles.immich.cloud/v1/11/1622/826.mvt?v=20261121
+local	1816881	zh-Hans	坝盘镇	1						https://tiles.immich.cloud/v1/11/1643/859.mvt?v=20261121
+local	1817858	zh-Hans	八步	1						https://tiles.immich.cloud/v1/14/13267/7045.mvt?v=20261121
+local	1885823	zh-Hans	江油市	1						https://tiles.immich.cloud/v1/11/1619/833.mvt?v=20261121
+local	1905431	zh-Hans	凯棠镇	1						https://tiles.immich.cloud/v1/11/1639/866.mvt?v=20261121
+local	1905846	zh-Hans	碧波镇	1						https://tiles.immich.cloud/v1/11/1636/867.mvt?v=20261121
+local	1906095	zh-Hans	肇兴镇	1						https://tiles.immich.cloud/v1/14/13160/6970.mvt?v=20261121
+local	1906170	zh-Hans	瑶麓乡	1						https://tiles.immich.cloud/v1/11/1638/874.mvt?v=20261121
+local	6611854	zh-Hans	内比都	1						https://tiles.immich.cloud/v1/11/1570/909.mvt?v=20261121
+local	7304020	zh-Hans	凤凰县	1						https://tiles.immich.cloud/v1/11/1647/858.mvt?v=20261121
+local	12277236	zh-Hans	海东镇	1						https://tiles.immich.cloud/v1/11/1594/872.mvt?v=20261121
+local	12277237	zh-Hans	银桥镇	1						https://tiles.immich.cloud/v1/11/1593/872.mvt?v=20261121
+local	12277238	zh-Hans	湾桥镇	1						https://tiles.immich.cloud/v1/14/12748/6976.mvt?v=20261121
+local	12324552	zh-Hans	宁东镇	1						https://tiles.immich.cloud/v1/14/13042/6310.mvt?v=20261121
+local	12324554	zh-Hans	闽宁镇	1						https://tiles.immich.cloud/v1/11/1626/788.mvt?v=20261121
+local	12358475	zh-Hans	三棵树镇	1						https://tiles.immich.cloud/v1/14/13110/6937.mvt?v=20261121
+local	12358568	zh-Hans	右所镇	1						https://tiles.immich.cloud/v1/11/1593/870.mvt?v=20261121
+local	12358571	zh-Hans	顺州镇	1						https://tiles.immich.cloud/v1/11/1596/866.mvt?v=20261121
+local	12492669	zh-Hans	平武县	1						https://tiles.immich.cloud/v1/11/1618/828.mvt?v=20261121
+local	13117900	zh-Hans	恩斯德镇	1						https://tiles.immich.cloud/v1/14/12823/8066.mvt?v=20261121
+local	13589383	zh-Hans	敏加拉当纽	1						https://tiles.immich.cloud/v1/14/12568/7416.mvt?v=20261121
+local	12277235	zh-Hans	大理古城	1						https://tiles.immich.cloud/v1/13/6375/3490.mvt?v=20261121

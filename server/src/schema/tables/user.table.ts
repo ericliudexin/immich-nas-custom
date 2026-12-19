@@ -66,6 +66,15 @@ export class UserTable {
   @Column({ unique: true, nullable: true, default: null })
   storageLabel!: string | null;
 
+  @Column({ nullable: true })
+  uploadRoot!: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  excludeFromMl!: Generated<boolean>;
+
+  @Column({ type: 'text', array: true, default: [] })
+  mlExcludedFolders!: Generated<string[]>;
+
   // TODO remove default, make nullable, and convert empty spaces to null
   @Column({ default: '' })
   name!: string;

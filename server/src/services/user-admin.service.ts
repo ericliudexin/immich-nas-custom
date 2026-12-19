@@ -21,6 +21,7 @@ import { JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
 import { UserFindOptions } from 'src/repositories/user.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { uploadRootUpdate } from 'src/services/shared/upload-root.js';
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { getPreferences, getPreferencesPartial, mergePreferences } from 'src/utils/preferences.js';
@@ -42,7 +43,8 @@ export class UserAdminService extends BaseService {
       throw new BadRequestException('password is required');
     }
 
-    const user = await this.createUser(userDto);
+    const root = await uploadRootUpdate(userDto.uploadRoot, undefined, this.storageRepository);
+    const user = await this.createUser({ ...userDto, ...root });
     this.resourceRepository.send({
       userIds: await this.userRepository.getAdminIds(),
       changed: [Resource.adminUsers()],
@@ -62,7 +64,7 @@ export class UserAdminService extends BaseService {
     return mapUserAdmin(user);
   }
 
-  async update(auth: AuthDto, id: string, dto: UserAdminUpdateDto): Promise<UserAdminResponseDto> {
+  async update(auth: AuthDto, id: string, { uploadRoot, ...dto }: UserAdminUpdateDto): Promise<UserAdminResponseDto> {
     const user = await this.findOrFail(id, {});
 
     if (dto.isAdmin !== undefined && dto.isAdmin !== auth.user.isAdmin && auth.user.id === id) {
@@ -88,6 +90,8 @@ export class UserAdminService extends BaseService {
       }
     }
 
+    const root = await uploadRootUpdate(uploadRoot, user.uploadRoot, this.storageRepository);
+
     if (dto.password) {
       dto.password = await this.cryptoRepository.hashBcrypt(dto.password, SALT_ROUNDS);
     }
@@ -100,9 +104,18 @@ export class UserAdminService extends BaseService {
       dto.storageLabel = null;
     }
 
-    const updatedUser = await this.userRepository.update(id, { ...dto, updatedAt: new Date() });
-    await this.sendUserUpdate(id);
+    const update = { ...dto, ...root, updatedAt: new Date() };
+    if (dto.excludeFromMl === true || dto.mlExcludedFolders !== undefined) {
+      const { user: updatedUser, thumbnails } = await this.mlPolicy.excludeAndClear(user.id, update);
+      if (thumbnails.length > 0) {
+        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: thumbnails } });
+      }
+      await this.sendUserUpdate(id);
+      return mapUserAdmin(updatedUser);
+    }
 
+    const updatedUser = await this.userRepository.update(id, update);
+    await this.sendUserUpdate(id);
     return mapUserAdmin(updatedUser);
   }
 

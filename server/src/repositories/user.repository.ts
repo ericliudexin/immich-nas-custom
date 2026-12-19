@@ -6,6 +6,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetType, AssetVisibility, UserStatus } from 'src/enum.js';
+import { updateWithUploadRoot } from 'src/repositories/external-content.js';
 import { DB } from 'src/schema/index.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import type { UserMetadata, UserMetadataItem } from 'src/types.js';
@@ -192,8 +193,16 @@ export class UserRepository {
       .executeTakeFirstOrThrow();
   }
 
-  update(id: string, dto: Updateable<UserTable>) {
-    return this.db
+  update(id: string, dto: Updateable<UserTable>, db = this.db) {
+    if (dto.uploadRoot === undefined) {
+      return this.updateUser(id, dto, db);
+    }
+
+    return updateWithUploadRoot(db, id, (tx) => this.updateUser(id, dto, tx));
+  }
+
+  private updateUser(id: string, dto: Updateable<UserTable>, db: Kysely<DB>) {
+    return db
       .updateTable('user')
       .set(dto)
       .where('user.id', '=', asUuid(id))

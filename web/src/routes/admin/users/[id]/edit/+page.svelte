@@ -5,11 +5,13 @@
   import { getUserAdminQuery, updateUserAdminMutation } from '#lib/queries/user-admin.query.ts';
   import { Route } from '#lib/route.ts';
   import { ByteUnit, convertFromBytes, convertToBytes } from '#lib/utils/byte-units.ts';
+  import { getServerErrorMessage } from '#lib/utils/handle-error.ts';
   import { Field, FormModal, Input, Link, NumberInput, Switch, Text } from '@immich/ui';
   import { mdiAccountEditOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import type { PageProps } from './$types';
+  import AccountSettings from './AccountSettings.svelte';
 
   const { params }: PageProps = $props();
 
@@ -23,6 +25,9 @@
   let { isAdmin, email } = $derived(user);
   let name = $derived(user.name ?? '');
   let storageLabel = $derived(user.storageLabel || '');
+  let uploadRoot = $derived(user.uploadRoot || '');
+  let excludeFromMl = $derived(user.excludeFromMl ?? false);
+  let folders = $derived((user.mlExcludedFolders ?? []).join('\n'));
   const previousQuota = $derived(user.quotaSizeInBytes);
 
   let quotaSize = $derived(
@@ -30,6 +35,8 @@
   );
 
   const quotaSizeBytes = $derived(typeof quotaSize === 'number' ? convertToBytes(quotaSize, ByteUnit.GiB) : null);
+
+  let uploadRootError = $state('');
 
   let quotaSizeWarning = $derived(
     previousQuota !== quotaSizeBytes && !!quotaSizeBytes && serverInfo && quotaSizeBytes > serverInfo.diskSizeRaw,
@@ -40,10 +47,39 @@
   const onSubmit = async (event: Event) => {
     event.preventDefault();
 
+    uploadRootError = '';
+    const uploadRootChanged = uploadRoot !== (user.uploadRoot ?? '');
+
     await executeMutation(
       updateUserAdminMutation,
-      [{ id: user.id, userAdminUpdateDto: { email, name, storageLabel, quotaSizeInBytes: quotaSizeBytes, isAdmin } }],
-      { onSuccess: onClose },
+      [
+        {
+          id: user.id,
+          userAdminUpdateDto: {
+            email,
+            name,
+            storageLabel,
+            ...(uploadRootChanged ? { uploadRoot: uploadRoot || null } : {}),
+            ...(folders !== (user.mlExcludedFolders ?? []).join('\n')
+              ? {
+                  mlExcludedFolders: folders
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean),
+                }
+              : {}),
+            excludeFromMl,
+            quotaSizeInBytes: quotaSizeBytes,
+            isAdmin,
+          },
+        },
+      ],
+      {
+        onSuccess: onClose,
+        onError: (error) => {
+          uploadRootError = getServerErrorMessage(error) || $t('errors.something_went_wrong');
+        },
+      },
     );
   };
 </script>
@@ -74,6 +110,8 @@
       {$t('admin.storage_template_migration_job')}
     </Link>
   </Text>
+
+  <AccountSettings bind:uploadRoot bind:excludeFromMl bind:folders {uploadRootError} />
 
   {#if user.id !== authManager.user.id}
     <Field label={$t('admin.admin_user')}>

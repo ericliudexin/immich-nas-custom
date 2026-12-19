@@ -11,10 +11,14 @@ import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { ResumeUploadDto, StartUploadDto } from 'src/dtos/asset-upload.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
-import { AssetType, ImmichWorker, JobName, JobStatus, QueueName, StorageFolder } from 'src/enum.js';
+import { AssetType, DatabaseLock, ImmichWorker, JobName, JobStatus, QueueName, StorageFolder } from 'src/enum.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import type { JobOf } from 'src/types.js';
+import { publishDatedUpload, publishRootUpload, usesDatedUploads } from 'src/services/shared/dated-upload.js';
+import { findExternalBackupMatches } from 'src/services/shared/external-content.js';
+import { uploadCaptureDate } from 'src/services/shared/staged-upload.js';
+import { validateRoot } from 'src/services/shared/upload-root.js';
+import type { JobOf, UploadFile } from 'src/types.js';
 import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched } from 'src/utils/misc.js';
@@ -121,7 +125,9 @@ export class AssetUploadService extends BaseService {
 
     // a shared link upload should prove it has the file before a duplicate is added to the link
     if (!auth.sharedLink) {
-      const duplicateId = await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, checksum);
+      const duplicateId =
+        (await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, checksum)) ??
+        (await this.findExternalMatch(auth, checksum));
       if (duplicateId) {
         if (isResumable) {
           setComplete(res, true);
@@ -340,6 +346,79 @@ export class AssetUploadService extends BaseService {
     return { id: assetId, path, createdAt: undefined };
   }
 
+  private async findExternalMatch(auth: AuthDto, checksum: Buffer, path?: string) {
+    const matches = await findExternalBackupMatches(
+      auth,
+      [checksum],
+      this.assetRepository,
+      this.storageRepository,
+      path,
+    );
+    return matches.get(checksum.toString('hex'));
+  }
+
+  private async completeUpload(auth: AuthDto, id: string, path: string, checksum: Buffer) {
+    const type = mimeTypes.assetType(path);
+    const owner = await this.userRepository.get(auth.user.id, {});
+    const root = owner?.uploadRoot;
+    if (!root) {
+      return this.assetUploadRepository.complete(id, type, auth.sharedLink);
+    }
+    await validateRoot(root, this.storageRepository, 'Upload directory is unavailable');
+    const pending = await this.assetUploadRepository.getPendingFile(id, auth.user.id);
+    if (!pending) {
+      throw new ConflictException('Upload is no longer pending');
+    }
+    const file: UploadFile = {
+      uuid: id,
+      originalPath: path,
+      originalName: pending.originalFileName,
+      size: Number(pending.size),
+      checksum,
+    };
+    const sidecar = pending.sidecarPath
+      ? {
+          ...file,
+          originalPath: pending.sidecarPath,
+          size: (await this.storageRepository.stat(pending.sidecarPath)).size,
+        }
+      : undefined;
+    const { storageTemplate } = await this.getConfig({ withCache: true });
+    const date = usesDatedUploads(storageTemplate)
+      ? await uploadCaptureDate(file, sidecar, pending.fileCreatedAt, this.metadataRepository)
+      : undefined;
+
+    return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
+      const published = date
+        ? await publishDatedUpload(root, date, file, sidecar)
+        : await publishRootUpload(root, file, sidecar);
+      const discardCopy = async () => this.cleanupFiles([published.originalPath, published.sidecarPath]);
+      let result;
+      try {
+        result = await this.assetUploadRepository.complete(id, type, auth.sharedLink, published);
+      } catch (error) {
+        if (await this.assetUploadRepository.getPendingFile(id, auth.user.id)) {
+          await discardCopy();
+        }
+        throw error;
+      }
+      if (result.duplicateId) {
+        await discardCopy();
+      } else {
+        await this.cleanupFiles([path, pending.sidecarPath]);
+      }
+      return result;
+    });
+  }
+
+  private async cleanupFiles(paths: (string | null | undefined)[]) {
+    for (const path of paths) {
+      if (path) {
+        await this.storageRepository.unlink(path).catch((error) => this.logger.warn('Upload cleanup failed: ' + error));
+      }
+    }
+  }
+
   async onComplete(auth: AuthDto, id: string, path: string, checksum: Buffer, actual: Buffer, fileModifiedAt: Date) {
     if (!checksum.equals(actual)) {
       await this.onCancel(id, path);
@@ -350,8 +429,12 @@ export class AssetUploadService extends BaseService {
 
     this.logger.log(`Completing upload for asset ${id}`);
     const { sharedLink } = auth;
-    const type = mimeTypes.assetType(path);
-    const { duplicateId, motionId, albumUserIds } = await this.assetUploadRepository.complete(id, type, sharedLink);
+    const existing = await this.findExternalMatch(auth, checksum, path);
+    if (existing) {
+      await this.onCancel(id, path);
+      return { id: existing, status: AssetMediaStatus.DUPLICATE };
+    }
+    const { duplicateId, motionId, albumUserIds } = await this.completeUpload(auth, id, path, checksum);
     if (duplicateId) {
       await this.onCancel(id, path);
       if (sharedLink) {

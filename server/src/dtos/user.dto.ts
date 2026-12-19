@@ -88,6 +88,8 @@ export const UserAdminCreateSchema = z
     avatarColor: UserAvatarColorSchema.nullish(),
     pinCode: z.string().regex(pinCodeRegex).nullable().optional().describe('PIN code').meta({ example: '123456' }),
     storageLabel: z.string().pipe(sanitizeFilename).nullish().describe('Storage label'),
+    uploadRoot: z.string().nullish().describe('Absolute path where new uploads are stored'),
+    excludeFromMl: z.boolean().optional().describe('Exclude this user from machine learning processing'),
     quotaSizeInBytes: z.int().min(0).nullish().describe('Storage quota in bytes'),
     shouldChangePassword: z.boolean().optional().describe('Require password change on next login'),
     notify: z.boolean().optional().describe('Send notification email'),
@@ -96,6 +98,24 @@ export const UserAdminCreateSchema = z
   .meta({ id: 'UserAdminCreateDto' });
 
 export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
+
+const mlFolder = z
+  .string()
+  .trim()
+  .min(1)
+  .max(4096)
+  .refine(
+    (value) => value.startsWith('/') && !value.includes('\0') && !value.split('/').includes('..'),
+    'Expected an absolute container folder without ..',
+  )
+  .transform(
+    (value) =>
+      '/' +
+      value
+        .split('/')
+        .filter((part) => part && part !== '.')
+        .join('/'),
+  );
 
 export class UserAdminUpdateDto extends createZodDto({
   email: toEmail.optional().describe('User email'),
@@ -107,6 +127,13 @@ export class UserAdminUpdateDto extends createZodDto({
     .meta(new HistoryBuilder().noMoreMrEmptyString().getExtensions()),
   avatarColor: UserAvatarColorSchema.nullish(),
   storageLabel: z.string().pipe(sanitizeFilename).nullish().describe('Storage label'),
+  uploadRoot: z.string().nullish().describe('Absolute path where new uploads are stored'),
+  mlExcludedFolders: z
+    .array(mlFolder)
+    .max(256)
+    .transform((folders) => [...new Set(folders)])
+    .optional(),
+  excludeFromMl: z.boolean().optional().describe('Exclude this user from machine learning processing'),
   shouldChangePassword: z.boolean().optional().describe('Require password change on next login'),
   quotaSizeInBytes: z.int().min(0).nullish().describe('Storage quota in bytes'),
   isAdmin: z.boolean().optional().describe('Grant admin privileges'),
@@ -122,6 +149,9 @@ const UserAdminResponseSchema = UserResponseSchema.extend({
     .describe('Cluster group the user is a member of')
     .meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
   storageLabel: z.string().nullable().describe('Storage label'),
+  uploadRoot: z.string().nullable().describe('Absolute path where new uploads are stored'),
+  mlExcludedFolders: z.array(z.string()),
+  excludeFromMl: z.boolean().describe('Exclude this user from machine learning processing'),
   shouldChangePassword: z.boolean().describe('Require password change on next login'),
   isAdmin: z.boolean().describe('Is admin user'),
   createdAt: isoDatetimeToDate.describe('Creation date'),
@@ -146,6 +176,9 @@ export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
     ...mapUser(entity),
     clusterGroupId: entity.clusterGroupId,
     storageLabel: entity.storageLabel,
+    uploadRoot: entity.uploadRoot,
+    mlExcludedFolders: entity.mlExcludedFolders,
+    excludeFromMl: entity.excludeFromMl,
     shouldChangePassword: entity.shouldChangePassword,
     isAdmin: entity.isAdmin,
     createdAt: entity.createdAt,

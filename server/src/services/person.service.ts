@@ -55,7 +55,7 @@ import { getDimensions, getMyPartnerIds } from 'src/utils/asset.util.js';
 import { ImmichFileResponse } from 'src/utils/file.js';
 import { isHttpException } from 'src/utils/logger.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { batched, findOrFail, hasSomeDefined, isFacialRecognitionEnabled } from 'src/utils/misc.js';
+import { findOrFail, hasSomeDefined, isFacialRecognitionEnabled } from 'src/utils/misc.js';
 import { FaceBoundingBox, getOutputDimensions, inverseTransformFaceBoundingBox } from 'src/utils/transform.js';
 
 const personKey = ({ ownerId, personGroupId }: PersonId) => `${ownerId}/${personGroupId}`;
@@ -446,7 +446,7 @@ export class PersonService extends BaseService {
       await this.vacuum('asset_face', 'person', 'face_search');
     }
 
-    for await (const assets of batched(this.assetJobRepository.streamForDetectFacesJob(force))) {
+    for await (const assets of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForDetectFacesJob(force))) {
       await this.jobRepository.queueAll(
         assets.map((asset) => ({ name: JobName.AssetDetectFaces, data: { id: asset.id } })),
       );
@@ -472,7 +472,7 @@ export class PersonService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId, asset.id))) {
       return JobStatus.Skipped;
     }
 
@@ -523,8 +523,14 @@ export class PersonService extends BaseService {
     }
     const faceIdsToRemove = [...mlFaceIds];
 
-    if (facesToAdd.length > 0 || faceIdsToRemove.length > 0 || embeddings.length > 0) {
-      await this.personRepository.refreshFaces(facesToAdd, faceIdsToRemove, embeddings);
+    const saved = await this.mlPolicy.withEnabled(asset.ownerId, asset.id, async () => {
+      if (facesToAdd.length > 0 || faceIdsToRemove.length > 0 || embeddings.length > 0) {
+        await this.personRepository.refreshFaces(facesToAdd, faceIdsToRemove, embeddings);
+      }
+      await this.assetRepository.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: new Date() });
+    });
+    if (saved === JobStatus.Skipped) {
+      return saved;
     }
 
     if (faceIdsToRemove.length > 0) {
@@ -538,8 +544,6 @@ export class PersonService extends BaseService {
     } else if (embeddings.length > 0) {
       this.logger.log(`Added ${embeddings.length} face embeddings for asset ${id}`);
     }
-
-    await this.assetRepository.upsertJobStatus({ assetId: asset.id, facesRecognizedAt: new Date() });
 
     return JobStatus.Success;
   }
@@ -619,7 +623,7 @@ export class PersonService extends BaseService {
           ? { clusterGroupId, sourceType: clusterGroupId ? SourceType.MachineLearning : undefined }
           : { personGroupId: null, clusterGroupId, sourceType: SourceType.MachineLearning },
       );
-      for await (const batch of batched(faces)) {
+      for await (const batch of this.mlPolicy.eligibleBatches(faces)) {
         await this.jobRepository.queueAll(
           batch.map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id, deferred: false } })),
         );
@@ -661,6 +665,10 @@ export class PersonService extends BaseService {
       }
 
       const { ownerId, clusterGroupId } = face.asset;
+      if (await this.mlPolicy.isExcluded(ownerId, face.assetId)) {
+        return JobStatus.Skipped;
+      }
+
       const matches = await this.searchRepository.searchFaces({
         clusterGroupId,
         embedding: face.faceSearch.embedding,
@@ -700,30 +708,32 @@ export class PersonService extends BaseService {
         personGroupId = matchWithPerson?.personGroupId ?? undefined;
       }
 
-      if (!personGroupId && isCore) {
-        const group = await this.personRepository.createGroup(ownerId);
-        personGroupId = group.id;
-        this.logger.log(`Created person group ${personGroupId} for face ${id}`);
-      }
-
-      if (personGroupId) {
-        const person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
-        if (person) {
-          this.logger.debug(`Face ${id} matched person ${person.personGroupId}`);
-        } else {
-          await this.personRepository.create({ ownerId, faceAssetId: face.id, personGroupId });
-          this.logger.log(`Created person for face ${id} in group ${personGroupId}`);
-          await this.jobRepository.queue({
-            name: JobName.PersonGenerateThumbnail,
-            data: { ownerId, personGroupId },
-          });
+      return this.mlPolicy.withEnabled(ownerId, face.assetId, async () => {
+        if (!personGroupId && isCore) {
+          const group = await this.personRepository.createGroup(ownerId);
+          personGroupId = group.id;
+          this.logger.log(`Created person group ${personGroupId} for face ${id}`);
         }
 
-        this.logger.debug(`Assigning face ${id} to person group ${personGroupId}`);
-        await this.personRepository.reassignFaces({ faceIds: [id], newPersonGroupId: personGroupId });
-      }
+        if (personGroupId) {
+          const person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
+          if (person) {
+            this.logger.debug(`Face ${id} matched person ${person.personGroupId}`);
+          } else {
+            await this.personRepository.create({ ownerId, faceAssetId: face.id, personGroupId });
+            this.logger.log(`Created person for face ${id} in group ${personGroupId}`);
+            await this.jobRepository.queue({
+              name: JobName.PersonGenerateThumbnail,
+              data: { ownerId, personGroupId },
+            });
+          }
 
-      return JobStatus.Success;
+          this.logger.debug(`Assigning face ${id} to person group ${personGroupId}`);
+          await this.personRepository.reassignFaces({ faceIds: [id], newPersonGroupId: personGroupId });
+        }
+
+        return JobStatus.Success;
+      });
     });
   }
 

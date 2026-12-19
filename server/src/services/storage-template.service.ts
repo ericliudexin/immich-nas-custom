@@ -23,6 +23,7 @@ import {
 } from 'src/enum.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { getTemplateLocation, getTemplateRoot, type TemplateLocation } from 'src/services/shared/upload-root.js';
 import type { JobOf, StorageAsset } from 'src/types.js';
 import { getAssetFile } from 'src/utils/asset.util.js';
 import { getFilenameExtension, getLivePhotoMotionFilename } from 'src/utils/file.js';
@@ -61,8 +62,7 @@ const storagePresets = [
   '{{make}}/{{model}}/{{lensModel}}/{{filename}}',
 ];
 
-export interface MoveAssetMetadata {
-  storageLabel: string | null;
+export interface MoveAssetMetadata extends TemplateLocation {
   filename: string;
 }
 
@@ -175,9 +175,9 @@ export class StorageTemplateService extends BaseService {
     }
 
     const user = await this.userRepository.get(asset.ownerId, {});
-    const storageLabel = user?.storageLabel || null;
+    const location = getTemplateLocation(user, config.storageTemplate);
     const filename = asset.originalFileName || asset.id;
-    await this.moveAsset(asset, { storageLabel, filename });
+    await this.moveAsset(asset, { ...location, filename });
 
     // move motion part of live photo
     if (asset.livePhotoVideoId) {
@@ -188,7 +188,7 @@ export class StorageTemplateService extends BaseService {
         return JobStatus.Failed;
       }
       const motionFilename = getLivePhotoMotionFilename(filename, livePhotoVideo.originalPath);
-      await this.moveAsset(livePhotoVideo, { storageLabel, filename: motionFilename }, asset);
+      await this.moveAsset(livePhotoVideo, { ...location, filename: motionFilename }, asset);
     }
     return JobStatus.Success;
   }
@@ -210,9 +210,9 @@ export class StorageTemplateService extends BaseService {
 
     for await (const asset of assets) {
       const user = users.find((user) => user.id === asset.ownerId);
-      const storageLabel = user?.storageLabel || null;
+      const location = getTemplateLocation(user);
       const filename = asset.originalFileName || asset.id;
-      await this.moveAsset(asset, { storageLabel, filename });
+      await this.moveAsset(asset, { ...location, filename });
 
       if (!asset.livePhotoVideoId) {
         continue;
@@ -227,7 +227,7 @@ export class StorageTemplateService extends BaseService {
       }
 
       const motionFilename = getLivePhotoMotionFilename(filename, livePhotoVideo.originalPath);
-      await this.moveAsset(livePhotoVideo, { storageLabel, filename: motionFilename }, asset);
+      await this.moveAsset(livePhotoVideo, { ...location, filename: motionFilename }, asset);
     }
 
     this.logger.debug('Cleaning up empty directories...');
@@ -252,10 +252,15 @@ export class StorageTemplateService extends BaseService {
       return;
     }
 
+    const rootPath = getTemplateRoot(asset, metadata);
+    if (!rootPath) {
+      return;
+    }
+
     return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
       const { id, originalPath, checksum, fileSizeInByte } = asset;
       const oldPath = originalPath;
-      const newPath = await this.getTemplatePath(asset, metadata, stillPhoto);
+      const newPath = await this.getTemplatePath(asset, metadata.filename, rootPath, stillPhoto);
 
       if (!fileSizeInByte) {
         this.logger.error(`Asset ${id} missing exif info, skipping storage template migration`);
@@ -288,11 +293,10 @@ export class StorageTemplateService extends BaseService {
 
   private async getTemplatePath(
     asset: StorageAsset,
-    metadata: MoveAssetMetadata,
+    filename: string,
+    rootPath: string,
     stillPhoto: StorageAsset = asset,
   ): Promise<string> {
-    const { storageLabel, filename } = metadata;
-
     try {
       const filenameWithoutExtension = path.basename(filename, getFilenameExtension(filename));
 
@@ -300,7 +304,6 @@ export class StorageTemplateService extends BaseService {
       let extension = getFilenameExtension(source).split('.').pop() as string;
       const sanitized = sanitize(path.basename(filenameWithoutExtension, `.${extension}`));
       extension = extension?.toLowerCase();
-      const rootPath = StorageCore.getLibraryFolder({ id: asset.ownerId, storageLabel });
 
       switch (extension) {
         case 'jpeg':

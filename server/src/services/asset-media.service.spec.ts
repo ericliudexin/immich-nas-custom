@@ -4,13 +4,13 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { join, resolve } from 'node:path';
 import { AssetFile } from 'src/database.js';
 import { AssetMediaStatus, AssetRejectReason, AssetUploadAction } from 'src/dtos/asset-media-response.dto.js';
 import { AssetMediaCreateDto, AssetMediaSize, UploadFieldName } from 'src/dtos/asset-media.dto.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { AssetFileType, AssetType, AssetVisibility, CacheControl, JobName } from 'src/enum.js';
-import { AuthRequest } from 'src/middleware/auth.guard.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import type { UploadBody } from 'src/types.js';
 import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
@@ -285,22 +285,25 @@ describe(AssetMediaService.name, () => {
   });
 
   describe('getUploadFolder', () => {
-    it('should require authentication', () => {
-      expect(() => sut.getUploadFolder(uploadFile.nullAuth)).toThrowError(UnauthorizedException);
+    it('should require authentication', async () => {
+      await expect(sut.getUploadFolder(uploadFile.nullAuth)).rejects.toThrowError(UnauthorizedException);
     });
 
-    it('should return profile for profile uploads', () => {
-      expect(sut.getUploadFolder(uploadFile.filename(UploadFieldName.PROFILE_DATA, 'image.jpg'))).toEqual(
-        expect.stringContaining('/data/profile/admin_id'),
+    it('should return profile for profile uploads', async () => {
+      const expected = join('/data', 'profile', 'admin_id');
+      await expect(sut.getUploadFolder(uploadFile.filename(UploadFieldName.PROFILE_DATA, 'image.jpg'))).resolves.toBe(
+        expected,
       );
-      expect(mocks.storage.mkdirSync).toHaveBeenCalledWith(expect.stringContaining('/data/profile/admin_id'));
+      expect(mocks.user.get).not.toHaveBeenCalled();
+      expect(mocks.storage.mkdirSync).toHaveBeenCalledWith(expected);
     });
 
-    it('should return upload for everything else', () => {
-      expect(sut.getUploadFolder(uploadFile.filename(UploadFieldName.ASSET_DATA, 'image.jpg'))).toEqual(
-        expect.stringContaining('/data/upload/admin_id/ra/nd'),
+    it('should return the managed upload folder when no upload directory is configured', async () => {
+      const expected = join('/data', 'upload', 'admin_id', 'ra', 'nd');
+      await expect(sut.getUploadFolder(uploadFile.filename(UploadFieldName.ASSET_DATA, 'image.jpg'))).resolves.toBe(
+        expected,
       );
-      expect(mocks.storage.mkdirSync).toHaveBeenCalledWith(expect.stringContaining('/data/upload/admin_id/ra/nd'));
+      expect(mocks.storage.mkdirSync).toHaveBeenCalledWith(expected);
     });
   });
 
@@ -315,7 +318,11 @@ describe(AssetMediaService.name, () => {
         size: 42,
       };
 
-      mocks.asset.create.mockResolvedValue(assetEntity);
+      mocks.asset.create.mockResolvedValue({
+        ...assetEntity,
+        externalContentChecksum: null,
+        externalFileVersion: null,
+      });
 
       await expect(
         sut.uploadAsset(
@@ -350,7 +357,11 @@ describe(AssetMediaService.name, () => {
         size: 42,
       };
 
-      mocks.asset.create.mockResolvedValue(assetEntity);
+      mocks.asset.create.mockResolvedValue({
+        ...assetEntity,
+        externalContentChecksum: null,
+        externalFileVersion: null,
+      });
 
       await expect(sut.uploadAsset(authStub.user1, createDto, file)).resolves.toEqual({
         id: 'id_1',
@@ -957,28 +968,13 @@ describe(AssetMediaService.name, () => {
   });
 
   describe('onUploadError', () => {
-    it('should queue a job to delete the uploaded file', async () => {
-      const request = {
-        body: {},
-        user: authStub.user1,
-      } as AuthRequest;
-
-      const file = {
-        fieldname: UploadFieldName.ASSET_DATA,
-        originalname: 'image.jpg',
-        mimetype: 'image/jpeg',
-        buffer: Buffer.from(''),
-        size: 1000,
-        uuid: 'random-uuid',
-        checksum: Buffer.from('checksum', 'utf8'),
-        originalPath: '/data/upload/user-id/ra/nd/random-uuid.jpg',
-      } as unknown as Express.Multer.File;
-
-      await sut.onUploadError(request, file);
+    it('should queue a job to delete the file at the actual upload path', async () => {
+      const uploadPath = resolve('/external/photos/random-uuid.jpg');
+      await sut.onUploadError(uploadPath);
 
       expect(mocks.job.queue).toHaveBeenCalledWith({
         name: JobName.FileDelete,
-        data: { files: [expect.stringContaining('/data/upload/user-id/ra/nd/random-uuid.jpg')] },
+        data: { files: [uploadPath] },
       });
     });
   });

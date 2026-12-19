@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { TransactionHandle, columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemoryType } from 'src/enum.js';
+import { eligibleFaceOwner, syncAssetChecksum } from 'src/repositories/sync-queries.js';
 import { DB } from 'src/schema/index.js';
 import type { SyncAck } from 'src/types.js';
 
@@ -210,7 +211,9 @@ class AlbumAssetSync extends BaseSync {
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
     return this.backfillQuery('album_asset', options)
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
-      .select(columns.syncAlbumAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAlbumAsset.filter((column) => column !== 'asset.checksum'))
+      .select(syncAssetChecksum(userId))
       .select((eb) =>
         eb
           .case()
@@ -230,7 +233,9 @@ class AlbumAssetSync extends BaseSync {
     const userId = options.userId;
     return this.upsertQuery('asset', options)
       .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
-      .select(columns.syncAlbumAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAlbumAsset.filter((column) => column !== 'asset.checksum'))
+      .select(syncAssetChecksum(userId))
       .select((eb) =>
         eb
           .case()
@@ -253,7 +258,9 @@ class AlbumAssetSync extends BaseSync {
     return this.upsertQuery('album_asset', options)
       .select('album_asset.updateId')
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
-      .select(columns.syncAlbumAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAlbumAsset.filter((column) => column !== 'asset.checksum'))
+      .select(syncAssetChecksum(userId))
       .select((eb) =>
         eb
           .case()
@@ -411,9 +418,11 @@ class AssetSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('asset', options)
-      .select(columns.syncAsset)
+      .innerJoin('user as assetOwner', 'assetOwner.id', 'asset.ownerId')
+      .select(columns.syncAsset.filter((column) => column !== 'asset.checksum'))
       .select('asset.updateId')
-      .where('ownerId', '=', options.userId)
+      .select(syncAssetChecksum(options.userId))
+      .where('asset.ownerId', '=', options.userId)
       .stream();
   }
 }
@@ -484,10 +493,9 @@ class AssetFaceSync extends BaseSync {
   getDeletesV3(options: SyncQueryOptions) {
     return this.auditQuery('asset_face_audit', options)
       .select(['asset_face_audit.id', 'assetFaceId'])
-      .innerJoin('asset', 'asset.id', 'asset_face_audit.assetId')
-      .innerJoin('user as owner', 'owner.id', 'asset.ownerId')
-      .where('owner.clusterGroupId', '=', ({ selectFrom }) =>
-        selectFrom('user').select('user.clusterGroupId').where('user.id', '=', options.userId),
+      .innerJoinLateral(
+        (eb) => eligibleFaceOwner(eb, options.userId),
+        (join) => join.onTrue(),
       )
       .stream();
   }

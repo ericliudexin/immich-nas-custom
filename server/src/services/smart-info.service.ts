@@ -5,7 +5,7 @@ import { AssetVisibility, DatabaseLock, ImmichWorker, JobName, JobStatus, QueueN
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
-import { batched, getCLIPModelInfo, isSmartSearchEnabled } from 'src/utils/misc.js';
+import { getCLIPModelInfo, isSmartSearchEnabled } from 'src/utils/misc.js';
 
 @Injectable()
 export class SmartInfoService extends BaseService {
@@ -76,7 +76,7 @@ export class SmartInfoService extends BaseService {
       await this.databaseRepository.setDimensionSize(dimSize);
     }
 
-    for await (const assets of batched(this.assetJobRepository.streamForEncodeClip(force))) {
+    for await (const assets of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForEncodeClip(force))) {
       await this.jobRepository.queueAll(assets.map((asset) => ({ name: JobName.SmartSearch, data: { id: asset.id } })));
     }
 
@@ -96,7 +96,7 @@ export class SmartInfoService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.visibility === AssetVisibility.Hidden) {
+    if (asset.visibility === AssetVisibility.Hidden || (await this.mlPolicy.isExcluded(asset.ownerId, asset.id))) {
       return JobStatus.Skipped;
     }
 
@@ -113,8 +113,9 @@ export class SmartInfoService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    await this.searchRepository.upsert(asset.id, embedding);
-
-    return JobStatus.Success;
+    return this.mlPolicy.withEnabled(asset.ownerId, asset.id, async () => {
+      await this.searchRepository.upsert(asset.id, embedding);
+      return JobStatus.Success;
+    });
   }
 }

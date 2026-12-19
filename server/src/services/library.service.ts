@@ -33,11 +33,14 @@ import type { WalkedFiles } from 'src/repositories/storage.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
+import { readFingerprint, refreshFingerprint } from 'src/services/shared/external-content.js';
+import { isInsideUploadRoot } from 'src/services/shared/upload-root.js';
 import type { JobOf } from 'src/types.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 import { compareUtf8, requireAscending } from 'src/utils/ordered.js';
 
+const fingerprintConcurrency = 8;
 const NO_FILES: WalkedFiles = { files: [], modified: [] };
 
 const changeOnDisk = (asset: LibraryScanAsset, modified: number): LibraryChange | undefined => {
@@ -211,10 +214,20 @@ export class LibraryService extends BaseService {
     const handler = async (event: string, path: string) => {
       if (matcher.includes(path)) {
         this.logger.debug(`File ${event} event received for ${path} in library ${library.id}`);
-        await this.jobRepository.queue({
-          name: JobName.LibrarySyncFiles,
-          data: { libraryId: library.id, paths: [path] },
-        });
+        const existing = await this.assetRepository.getByLibraryIdAndOriginalPath(library.id, path);
+        if (existing) {
+          const owner = await this.userRepository.get(library.ownerId, {});
+          await this.refreshUploadFingerprint(existing, owner?.uploadRoot);
+          if (existing.isOffline && existing.status !== AssetStatus.Deleted) {
+            await this.assetRepository.setOnline([existing.id]);
+          }
+          await this.queuePostSyncJobs([existing.id]);
+        } else {
+          await this.jobRepository.queue({
+            name: JobName.LibrarySyncFiles,
+            data: { libraryId: library.id, paths: [path] },
+          });
+        }
       } else {
         this.logger.verbose(`Ignoring file ${event} event for ${path} in library ${library.id}`);
       }
@@ -367,16 +380,19 @@ export class LibraryService extends BaseService {
     }
 
     const assetImports: Insertable<AssetTable>[] = [];
-    await Promise.all(
-      job.paths.map(async (path) => {
-        try {
-          const asset = await this.processEntity(path, library.ownerId, job.libraryId);
-          assetImports.push(asset);
-        } catch (error) {
-          this.logger.error(`Error processing ${path} for library ${job.libraryId}: ${error}`);
-        }
-      }),
-    );
+    const owner = await this.userRepository.get(library.ownerId, {});
+    const paths = await this.assetRepository.filterNewExternalAssetPaths(library.id, job.paths);
+    for (let offset = 0; offset < paths.length; offset += fingerprintConcurrency) {
+      await Promise.all(
+        paths.slice(offset, offset + fingerprintConcurrency).map(async (filePath) => {
+          try {
+            assetImports.push(await this.processEntity(filePath, library.ownerId, job.libraryId, owner?.uploadRoot));
+          } catch (error) {
+            this.logger.error(`Error processing ${filePath} for library ${job.libraryId}: ${error}`);
+          }
+        }),
+      );
+    }
 
     const assetIds = await this.assetRepository.createAll(assetImports);
 
@@ -508,11 +524,47 @@ export class LibraryService extends BaseService {
     return JobStatus.Success;
   }
 
-  private async processEntity(filePath: string, ownerId: string, libraryId: string) {
+  private async refreshUploadFingerprint(
+    asset: Pick<LibraryScanAsset, 'id' | 'originalPath' | 'externalFileVersion'>,
+    root?: string | null,
+  ) {
+    if (!isInsideUploadRoot(asset.originalPath, root)) {
+      return;
+    }
+    const stat = await this.storageRepository.stat(asset.originalPath).catch(() => null);
+    await refreshFingerprint(asset, stat, {
+      crypto: this.cryptoRepository,
+      storage: this.storageRepository,
+      library: this.libraryRepository,
+      logger: this.logger,
+    });
+  }
+
+  private async *scanAssets(libraryId: string, ownerId: string) {
+    const owner = await this.userRepository.get(ownerId, {});
+    for await (const page of this.assetRepository.streamLibraryScan(libraryId)) {
+      if (owner?.uploadRoot) {
+        for (let offset = 0; offset < page.length; offset += fingerprintConcurrency) {
+          await Promise.all(
+            page
+              .slice(offset, offset + fingerprintConcurrency)
+              .map((asset) => this.refreshUploadFingerprint(asset, owner.uploadRoot)),
+          );
+        }
+      }
+      yield page;
+    }
+  }
+
+  private async processEntity(filePath: string, ownerId: string, libraryId: string, uploadRoot?: string | null) {
     const assetPath = path.normalize(filePath);
     const stat = await this.storageRepository.stat(assetPath);
 
+    const fingerprint = isInsideUploadRoot(assetPath, uploadRoot)
+      ? await readFingerprint(assetPath, stat, this.cryptoRepository, this.storageRepository)
+      : undefined;
     return {
+      ...fingerprint,
       ownerId,
       libraryId,
       checksum: this.cryptoRepository.hashSha1(`path:${assetPath}`),
@@ -605,7 +657,7 @@ export class LibraryService extends BaseService {
       includeHidden: false,
       exclusionPatterns: library.exclusionPatterns,
     });
-    const assets = this.assetRepository.streamLibraryScan(library.id);
+    const assets = this.scanAssets(library.id, library.ownerId);
 
     this.logger.log(`Starting scan of ${validImportPaths.length} import path(s) for library ${library.id}`);
 

@@ -508,8 +508,10 @@ export class AssetService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds });
 
     const jobs: JobItem[] = [];
+    const assetIds =
+      dto.name === AssetJobName.REFRESH_FACES ? await this.mlPolicy.eligibleAssetIds(dto.assetIds) : dto.assetIds;
 
-    for (const id of dto.assetIds) {
+    for (const id of assetIds) {
       switch (dto.name) {
         case AssetJobName.REFRESH_FACES: {
           jobs.push({ name: JobName.AssetDetectFaces, data: { id } });

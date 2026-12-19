@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import sanitize from 'sanitize-filename';
-import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset } from 'src/database.js';
 import {
   AssetBulkUploadCheckResponseDto,
@@ -18,20 +17,15 @@ import {
 } from 'src/dtos/asset-media.dto.js';
 import { AssetDownloadOriginalDto } from 'src/dtos/asset.dto.js';
 import { AuthDto, isEditedOnly, isMetadataHidden } from 'src/dtos/auth.dto.js';
-import {
-  AssetFileType,
-  AssetVisibility,
-  CacheControl,
-  ChecksumAlgorithm,
-  JobName,
-  Permission,
-  StorageFolder,
-} from 'src/enum.js';
-import { AuthRequest } from 'src/middleware/auth.guard.js';
+import { AssetFileType, AssetVisibility, CacheControl, ChecksumAlgorithm, JobName, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
+import { usesDatedUploads } from 'src/services/shared/dated-upload.js';
+import { findExternalBackupMatches } from 'src/services/shared/external-content.js';
+import { StagedUpload } from 'src/services/shared/staged-upload.js';
+import { getUploadFolder } from 'src/services/shared/upload-root.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import { requireLivePhotoAccess, requireQuota, requireUploadAccess } from 'src/utils/access.js';
-import { asUploadRequest, onBeforeLink } from 'src/utils/asset.util.js';
+import { onBeforeLink } from 'src/utils/asset.util.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import {
   ImmichFileResponse,
@@ -55,12 +49,26 @@ export class AssetMediaService extends BaseService {
 
     await this.requireAccess({ auth, permission: Permission.AssetUpload, ids: [auth.user.id] });
 
-    const assetId = await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, fromChecksum(checksum));
+    const bytes = fromChecksum(checksum);
+    const assetId =
+      (await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, bytes)) ??
+      (await this.externalBackupMatch(auth, bytes));
     if (!assetId) {
       return;
     }
 
     return { id: assetId, status: AssetMediaStatus.DUPLICATE };
+  }
+
+  private async externalBackupMatch(auth: AuthDto, checksum: Buffer, incomingPath?: string) {
+    const matches = await findExternalBackupMatches(
+      auth,
+      [checksum],
+      this.assetRepository,
+      this.storageRepository,
+      incomingPath,
+    );
+    return matches.get(checksum.toString('hex'));
   }
 
   canUploadFile({ auth, fieldName, file, body }: UploadRequest): true {
@@ -108,24 +116,21 @@ export class AssetMediaService extends BaseService {
     return sanitize(`${file.uuid}${lookup[fieldName]}`);
   }
 
-  getUploadFolder({ auth, fieldName, file }: UploadRequest): string {
+  async getUploadFolder({ auth, fieldName, file }: UploadRequest): Promise<string> {
     auth = requireUploadAccess(auth);
 
-    let folder = StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, file.uuid);
-    if (fieldName === UploadFieldName.PROFILE_DATA) {
-      folder = StorageCore.getFolderLocation(StorageFolder.Profile, auth.user.id);
-    }
-
-    this.storageRepository.mkdirSync(folder);
-
-    return folder;
+    const config = fieldName === UploadFieldName.PROFILE_DATA ? undefined : await this.getConfig({ withCache: true });
+    return getUploadFolder(
+      auth.user.id,
+      fieldName,
+      file.uuid,
+      this.userRepository,
+      this.storageRepository,
+      config && usesDatedUploads(config.storageTemplate),
+    );
   }
 
-  async onUploadError(request: AuthRequest, file: Express.Multer.File) {
-    const uploadFilename = this.getUploadFilename(asUploadRequest(request, file));
-    const uploadFolder = this.getUploadFolder(asUploadRequest(request, file));
-    const uploadPath = `${uploadFolder}/${uploadFilename}`;
-
+  async onUploadError(uploadPath: string) {
     await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [uploadPath] } });
   }
 
@@ -136,6 +141,7 @@ export class AssetMediaService extends BaseService {
     sidecarFile?: UploadFile,
   ): Promise<AssetMediaResponseDto> {
     let asset: Asset | undefined;
+    const upload = new StagedUpload(file, sidecarFile);
     try {
       await this.requireAccess({
         auth,
@@ -143,6 +149,12 @@ export class AssetMediaService extends BaseService {
         // do not need an id here, but the interface requires it
         ids: [auth.user.id],
       });
+
+      const existing = await this.externalBackupMatch(auth, file.checksum, file.originalPath);
+      if (existing) {
+        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: upload.stagedPaths } });
+        return { id: existing, status: AssetMediaStatus.DUPLICATE };
+      }
 
       requireQuota(auth, file.size);
 
@@ -154,7 +166,7 @@ export class AssetMediaService extends BaseService {
         );
       }
 
-      asset = await this.assetRepository.create({
+      const input = {
         ownerId: auth.user.id,
         libraryId: null,
 
@@ -172,7 +184,24 @@ export class AssetMediaService extends BaseService {
         visibility: dto.visibility ?? AssetVisibility.Timeline,
         livePhotoVideoId: dto.livePhotoVideoId,
         originalFileName: dto.filename || file.originalName,
+      };
+
+      const { storageTemplate } = await this.getConfig({ withCache: true });
+      const owner = usesDatedUploads(storageTemplate) ? await this.userRepository.get(auth.user.id, {}) : undefined;
+      const result = await upload.create(input, owner?.uploadRoot, {
+        asset: this.assetRepository,
+        database: this.databaseRepository,
+        metadata: this.metadataRepository,
       });
+      if (result.status === AssetMediaStatus.DUPLICATE) {
+        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: upload.stagedPaths } });
+        if (auth.sharedLink) {
+          await this.addToSharedLink(auth.sharedLink, result.id);
+        }
+        return result;
+      }
+      asset = result.asset;
+      ({ file, sidecarFile } = upload);
 
       if (dto.metadata?.length) {
         await this.assetRepository.upsertMetadata(asset.id, dto.metadata);
@@ -199,13 +228,14 @@ export class AssetMediaService extends BaseService {
       }
 
       await this.eventRepository.emit('AssetCreate', { asset, file });
+      await upload.removeStagedFiles(this.storageRepository, this.logger);
 
       return { id: asset.id, status: AssetMediaStatus.CREATED };
     } catch (error: any) {
       // clean up files
       await this.jobRepository.queue({
         name: JobName.FileDelete,
-        data: { files: [file.originalPath, sidecarFile?.originalPath] },
+        data: { files: upload.cleanupPaths },
       });
 
       // handle duplicates with a success response
@@ -310,8 +340,14 @@ export class AssetMediaService extends BaseService {
     const results = await this.assetRepository.getByChecksums(auth.user.id, checksums);
     const checksumMap: Record<string, { id: string; isTrashed: boolean }> = {};
 
+    const matches = await findExternalBackupMatches(auth, checksums, this.assetRepository, this.storageRepository);
+    for (const [checksum, id] of matches) {
+      checksumMap[checksum] = { id, isTrashed: false };
+    }
     for (const { id, deletedAt, checksum } of results) {
-      checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };
+      if (!deletedAt || !checksumMap[checksum.toString('hex')]) {
+        checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };
+      }
     }
 
     return {

@@ -5,6 +5,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
+import { assetsForMetadataExtraction } from 'src/repositories/metadata-extraction.js';
 import { DB } from 'src/schema/index.js';
 import {
   asUuid,
@@ -53,10 +54,20 @@ export class AssetJobRepository {
     return this.db
       .selectFrom('asset')
       .where('asset.id', '=', asUuid(id))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.isOffline', '=', false)
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
       .limit(1)
       .executeTakeFirst();
+  }
+
+  async needsMetadataExtraction(id: string) {
+    const asset = await assetsForMetadataExtraction(this.db, false)
+      .where('asset.id', '=', asUuid(id))
+      .executeTakeFirst();
+
+    return !!asset;
   }
 
   @GenerateSql({ params: [{ force: false, fullsizeEnabled: true }], stream: true })
@@ -222,7 +233,7 @@ export class AssetJobRepository {
   getForClipEncoding(id: string) {
     return this.db
       .selectFrom('asset')
-      .select(['asset.id', 'asset.visibility'])
+      .select(['asset.id', 'asset.ownerId', 'asset.visibility'])
       .select((eb) => withFiles(eb, AssetFileType.Preview))
       .where('asset.id', '=', id)
       .executeTakeFirst();
@@ -232,7 +243,7 @@ export class AssetJobRepository {
   getForDetectFacesJob(id: string) {
     return this.db
       .selectFrom('asset')
-      .select(['asset.id', 'asset.visibility'])
+      .select(['asset.id', 'asset.ownerId', 'asset.visibility'])
       .$call(withExifInner)
       .select((eb) => withFaces(eb, true, true))
       .select(withEdits)
@@ -348,18 +359,7 @@ export class AssetJobRepository {
 
   @GenerateSql({ params: [], stream: true })
   streamForMetadataExtraction(force?: boolean) {
-    return this.db
-      .selectFrom('asset')
-      .select(['asset.id'])
-      .$if(!force, (qb) =>
-        qb
-          .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
-          .where((eb) =>
-            eb.or([eb('asset_job_status.metadataExtractedAt', 'is', null), eb('asset_job_status.assetId', 'is', null)]),
-          ),
-      )
-      .where('asset.deletedAt', 'is', null)
-      .stream();
+    return assetsForMetadataExtraction(this.db, force).stream();
   }
 
   private storageTemplateAssetQuery() {
@@ -410,6 +410,8 @@ export class AssetJobRepository {
     return this.db
       .selectFrom('asset')
       .select(['asset.id'])
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.isOffline', '=', false)
       .$if(!force, (qb) =>
         qb.where((eb) =>
           eb.not(

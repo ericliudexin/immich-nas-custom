@@ -772,7 +772,7 @@ describe(StorageTemplateService.name, () => {
     it('should copy the file if rename fails due to EXDEV (rename across filesystems)', async () => {
       const asset = AssetFactory.from({
         fileCreatedAt: new Date('2022-06-19T23:41:36.910Z'),
-        originalPath: '/path/to/original.jpg',
+        originalPath: '/data/upload/original.jpg',
       })
         .exif({ fileSizeInByte: 5000 })
         .build();

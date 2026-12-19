@@ -1,4 +1,4 @@
-import { ControlledTransaction, Kysely, Selectable, ShallowDehydrateObject } from 'kysely';
+import type { ControlledTransaction, Kysely, Selectable, ShallowDehydrateObject } from 'kysely';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
 import {
@@ -168,6 +168,9 @@ export type User = {
 export type UserAdmin = User & {
   clusterGroupId: string;
   storageLabel: string | null;
+  uploadRoot: string | null;
+  mlExcludedFolders: string[];
+  excludeFromMl: boolean;
   shouldChangePassword: boolean;
   isAdmin: boolean;
   createdAt: Date;
@@ -437,6 +440,9 @@ export const columns = {
     'profileImagePath',
     'shouldChangePassword',
     'storageLabel',
+    'uploadRoot',
+    'excludeFromMl',
+    'mlExcludedFolders',
     'quotaSizeInBytes',
     'quotaUsageInBytes',
   ],

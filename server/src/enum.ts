@@ -995,6 +995,10 @@ export enum JobName {
   OcrQueueAll = 'OcrQueueAll',
   Ocr = 'Ocr',
 
+  // Smart album
+  SmartAlbumSyncAll = 'SmartAlbumSyncAll',
+  SmartAlbumSync = 'SmartAlbumSync',
+
   // Workflow
   WorkflowAssetTrigger = 'WorkflowAssetTrigger',
 
@@ -1065,6 +1069,7 @@ export enum DatabaseLock {
   HlsSessionCleanup = 850,
   FacialRecognition = 900,
   DuplicateDetection = 1000,
+  UserMlResults = 1010,
 }
 
 export enum MaintenanceAction {
@@ -1275,6 +1280,7 @@ export const ReleaseChannelSchema = z.enum(ReleaseChannel).describe('Release cha
 export enum CronJob {
   LibraryScan = 'LibraryScan',
   NightlyJobs = 'NightlyJobs',
+  SmartAlbumSync = 'SmartAlbumSync',
   VersionCheck = 'VersionCheck',
 }
 

@@ -17,6 +17,15 @@ import {
 } from '@immich/sdk';
 import { queryOptions } from '@tanstack/svelte-query';
 
+// Settings provided by this server fork. Keep them local to Web admin queries.
+type UserAdminSettings = {
+  uploadRoot?: string | null;
+  mlExcludedFolders?: string[];
+  excludeFromMl?: boolean;
+};
+
+type UserAdminUpdateRequest = Parameters<typeof updateUserAdmin>[0] & { userAdminUpdateDto: UserAdminSettings };
+
 export const searchUsersAdminQuery = ({ withDeleted = false }: { withDeleted?: boolean } = {}) =>
   queryOptions({
     queryKey: QueryKeys.adminUsers({ withDeleted: true }),
@@ -27,7 +36,16 @@ export const searchUsersAdminQuery = ({ withDeleted = false }: { withDeleted?: b
 export const getUserAdminQuery = (id: string) =>
   queryOptions({
     ...searchUsersAdminQuery({ withDeleted: true }),
-    select: findOrFail(id),
+    select: (users): UserAdminResponseDto & UserAdminSettings => {
+      const user = findOrFail(id)(users);
+      return {
+        ...user,
+        uploadRoot: 'uploadRoot' in user && typeof user.uploadRoot === 'string' ? user.uploadRoot : null,
+        mlExcludedFolders:
+          'mlExcludedFolders' in user && Array.isArray(user.mlExcludedFolders) ? user.mlExcludedFolders : [],
+        excludeFromMl: 'excludeFromMl' in user && user.excludeFromMl === true,
+      };
+    },
   });
 
 export const getUserPreferencesAdminQuery = (id: string) =>
@@ -65,7 +83,10 @@ export const createUserAdminMutation = () =>
   });
 
 export const updateUserAdminMutation = () =>
-  asMutation(updateUserAdmin, { onSuccess: onUpdateSuccess, meta: { success: { toast: true } } });
+  asMutation<[UserAdminUpdateRequest, options?: Parameters<typeof updateUserAdmin>[1]], UserAdminResponseDto>(
+    updateUserAdmin,
+    { onSuccess: onUpdateSuccess, meta: { success: { toast: true } } },
+  );
 
 export const deleteUserAdminMutation = () =>
   asMutation(deleteUserAdmin, {

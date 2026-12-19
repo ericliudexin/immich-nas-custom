@@ -29,6 +29,7 @@ import {
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { smartAlbumSchedule } from 'src/services/smart-album.service.js';
 import type { ConcurrentQueueName, JobItem } from 'src/types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 
@@ -62,6 +63,8 @@ export class QueueService extends BaseService {
       start: true,
       onTick: () => handlePromiseError(this.handleNightlyJobs(), this.logger),
     });
+
+    this.cronRepository.create(smartAlbumSchedule(this.jobRepository, this.logger));
   }
 
   @OnEvent({ name: 'ConfigUpdate', server: true })

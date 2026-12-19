@@ -10,6 +10,7 @@ import { MachineLearningRepository } from 'src/repositories/machine-learning.rep
 import { OcrRepository } from 'src/repositories/ocr.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
+import { MlPolicyService } from 'src/services/ml-policy.service.js';
 import { OcrService } from 'src/services/ocr.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -20,7 +21,14 @@ let defaultDatabase: Kysely<DB>;
 const setup = (db?: Kysely<DB>) => {
   return newMediumService(OcrService, {
     database: db || defaultDatabase,
-    real: [AssetRepository, AssetJobRepository, ConfigRepository, OcrRepository, SystemMetadataRepository],
+    real: [
+      MlPolicyService,
+      AssetRepository,
+      AssetJobRepository,
+      ConfigRepository,
+      OcrRepository,
+      SystemMetadataRepository,
+    ],
     mock: [EventRepository, JobRepository, LoggingRepository, MachineLearningRepository],
   });
 };

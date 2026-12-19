@@ -7,6 +7,8 @@ import readLine from 'node:readline';
 import { citiesFile, reverseGeocodeMaxDistance } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility, SystemMetadataKey } from 'src/enum.js';
+import { readChineseCityNames } from 'src/repositories/chinese-city-names.js';
+import { getChinesePrefecture } from 'src/repositories/chinese-prefectures.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -45,6 +47,7 @@ interface CountryNames {
 @Injectable()
 export class MapRepository {
   private countryNames?: Promise<CountryNames>;
+  private cityNamesZhHans?: Promise<Map<number, string>>;
 
   constructor(
     private configRepository: ConfigRepository,
@@ -173,11 +176,17 @@ export class MapRepository {
     if (response) {
       this.logger.verboseFn(() => `Raw: ${JSON.stringify(response, null, 2)}`);
 
-      const { countryCode, name: city, admin1Name } = response;
+      const { countryCode, name, admin1Name } = response;
       const country = countryNames.byAlpha2.get(countryCode) ?? null;
       const state = admin1Name;
+      const prefecture = getChinesePrefecture(response);
+      if (prefecture) {
+        return { country, state, city: prefecture };
+      }
 
-      return { country, state, city };
+      this.cityNamesZhHans ??= readChineseCityNames(this.configRepository, this.logger);
+      const names = await this.cityNamesZhHans;
+      return { country, state, city: names.get(response.id) ?? name };
     }
 
     this.logger.log(
