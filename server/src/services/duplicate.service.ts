@@ -306,11 +306,11 @@ export class DuplicateService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    for await (const eligible of this.mlPolicy.eligibleBatches(
+    for await (const assets of this.mlPolicy.eligibleBatches(
       this.assetJobRepository.streamForSearchDuplicates(force),
     )) {
       await this.jobRepository.queueAll(
-        eligible.map((asset) => ({ name: JobName.AssetDetectDuplicates, data: { id: asset.id } })),
+        assets.map((asset) => ({ name: JobName.AssetDetectDuplicates, data: { id: asset.id } })),
       );
     }
 

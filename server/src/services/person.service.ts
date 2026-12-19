@@ -368,11 +368,9 @@ export class PersonService extends BaseService {
       await this.vacuum('asset_face', 'person', 'face_search');
     }
 
-    for await (const eligible of this.mlPolicy.eligibleBatches(
-      this.assetJobRepository.streamForDetectFacesJob(force),
-    )) {
+    for await (const assets of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForDetectFacesJob(force))) {
       await this.jobRepository.queueAll(
-        eligible.map((asset) => ({ name: JobName.AssetDetectFaces, data: { id: asset.id } })),
+        assets.map((asset) => ({ name: JobName.AssetDetectFaces, data: { id: asset.id } })),
       );
     }
 
@@ -552,9 +550,9 @@ export class PersonService extends BaseService {
           ? { clusterGroupId, sourceType: clusterGroupId ? SourceType.MachineLearning : undefined }
           : { personGroupId: null, clusterGroupId, sourceType: SourceType.MachineLearning },
       );
-      for await (const eligible of this.mlPolicy.eligibleBatches(faces)) {
+      for await (const batch of this.mlPolicy.eligibleBatches(faces)) {
         await this.jobRepository.queueAll(
-          eligible.map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id, deferred: false } })),
+          batch.map((face) => ({ name: JobName.FacialRecognition, data: { id: face.id, deferred: false } })),
         );
       }
 

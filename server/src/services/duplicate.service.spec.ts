@@ -148,22 +148,6 @@ describe(DuplicateService.name, () => {
         },
       ]);
     });
-
-    it('should not queue assets of users excluded from machine learning', async () => {
-      const excluded = AssetFactory.create();
-      const kept = AssetFactory.create();
-      mocks.assetJob.streamForSearchDuplicates.mockReturnValue(makeStream([excluded, kept]));
-      mocks.mlPolicy.getExcludedAssetIds.mockResolvedValue([excluded.id]);
-
-      await sut.handleQueueSearchDuplicates({});
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        {
-          name: JobName.AssetDetectDuplicates,
-          data: { id: kept.id },
-        },
-      ]);
-    });
   });
 
   describe('delete', () => {

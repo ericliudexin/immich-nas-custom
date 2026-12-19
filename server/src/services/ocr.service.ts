@@ -20,8 +20,8 @@ export class OcrService extends BaseService {
       await this.ocrRepository.deleteAll();
     }
 
-    for await (const eligible of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForOcrJob(force))) {
-      await this.jobRepository.queueAll(eligible.map((asset) => ({ name: JobName.Ocr, data: { id: asset.id } })));
+    for await (const assets of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForOcrJob(force))) {
+      await this.jobRepository.queueAll(assets.map((asset) => ({ name: JobName.Ocr, data: { id: asset.id } })));
     }
 
     return JobStatus.Success;

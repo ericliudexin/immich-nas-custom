@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { LibraryStatsResponseDto } from 'src/dtos/library.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
+import { setFingerprint, type ExternalFingerprint } from 'src/repositories/external-content.js';
 import { DB } from 'src/schema/index.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
 
@@ -118,20 +119,8 @@ export class LibraryRepository {
     };
   }
 
-  async setFingerprint(
-    id: string,
-    path: string,
-    previous: string | null,
-    fingerprint: { externalContentChecksum: Buffer | null; externalFileVersion: string | null },
-  ) {
-    await this.db
-      .updateTable('asset')
-      .set(fingerprint)
-      .where('id', '=', id)
-      .where('isExternal', '=', true)
-      .where('originalPath', '=', path)
-      .where('externalFileVersion', 'is not distinct from', previous)
-      .execute();
+  setFingerprint(id: string, path: string, previous: string | null, fingerprint: ExternalFingerprint) {
+    return setFingerprint(this.db, id, path, previous, fingerprint);
   }
 
   streamAssetIds(libraryId: string) {

@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { sep } from 'node:path';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AssetStatus, MemoryType } from 'src/enum.js';
+import { MemoryType } from 'src/enum.js';
+import { eligibleFaceOwner, syncAssetChecksum } from 'src/repositories/sync-queries.js';
 import { DB } from 'src/schema/index.js';
 import type { SyncAck } from 'src/types.js';
 
@@ -419,31 +419,6 @@ class AssetSync extends BaseSync {
   }
 }
 
-function syncAssetChecksum(userId: string) {
-  // The mobile backup query counts matching rows, so expose a content hash only once per owner.
-  return sql<Buffer>`CASE WHEN asset."ownerId" = ${userId} AND ${indexedUploadRootAsset('asset')}
-    AND NOT EXISTS (
-      SELECT 1 FROM asset AS managed
-      WHERE managed."ownerId" = asset."ownerId" AND managed."libraryId" IS NULL
-        AND managed.checksum = asset."externalContentChecksum"
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM asset AS candidate
-      WHERE candidate."ownerId" = asset."ownerId"
-        AND candidate."externalContentChecksum" = asset."externalContentChecksum"
-        AND candidate.id < asset.id AND ${indexedUploadRootAsset('candidate')}
-    )
-    THEN asset."externalContentChecksum" ELSE asset.checksum END`.as('checksum');
-}
-
-function indexedUploadRootAsset(alias: 'asset' | 'candidate') {
-  const column = (name: string) => sql.ref(`${alias}.${name}`);
-  return sql<boolean>`${column('isExternal')} AND NOT ${column('isOffline')}
-    AND ${column('deletedAt')} IS NULL AND ${column('status')} = ${AssetStatus.Active}
-    AND ${column('externalContentChecksum')} IS NOT NULL AND ${column('externalFileVersion')} IS NOT NULL
-    AND starts_with(${column('originalPath')}, rtrim("assetOwner"."uploadRoot", ${sep}) || ${sep})`;
-}
-
 class AuthUserSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
@@ -510,10 +485,9 @@ class AssetFaceSync extends BaseSync {
   getDeletesV3(options: SyncQueryOptions) {
     return this.auditQuery('asset_face_audit', options)
       .select(['asset_face_audit.id', 'assetFaceId'])
-      .innerJoin('asset', 'asset.id', 'asset_face_audit.assetId')
-      .innerJoin('user as owner', 'owner.id', 'asset.ownerId')
-      .where('owner.clusterGroupId', '=', ({ selectFrom }) =>
-        selectFrom('user').select('user.clusterGroupId').where('user.id', '=', options.userId),
+      .innerJoinLateral(
+        (eb) => eligibleFaceOwner(eb, options.userId),
+        (join) => join.onTrue(),
       )
       .stream();
   }

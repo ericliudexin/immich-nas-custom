@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Insertable } from 'kysely';
+import { R_OK } from 'node:constants';
 import { Stats } from 'node:fs';
-import path, { parse } from 'node:path';
+import path, { isAbsolute, parse } from 'node:path';
 import picomatch from 'picomatch';
 import { JOBS_LIBRARY_PAGINATION_SIZE } from 'src/constants.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -31,29 +32,11 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import { AssetSyncResult } from 'src/repositories/library.repository.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
-import { fileVersion, readFingerprint } from 'src/services/shared/external-content.js';
+import { queueWatchedFile, readFingerprint, refreshFingerprint } from 'src/services/shared/external-content.js';
 import { isInsideUploadRoot } from 'src/services/shared/upload-root.js';
 import type { JobOf } from 'src/types.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, createLibraryMatcher, findOrFail, handlePromiseError } from 'src/utils/misc.js';
-import { validateAbsoluteDir } from 'src/utils/path.js';
-
-const getLegacyImportPathMessage = (message: string | undefined, importPath: string): string => {
-  switch (message) {
-    case 'Path must be outside the Immich media location': {
-      return 'Cannot use media upload folder for external libraries';
-    }
-    case 'Import path must be absolute': {
-      return `Import path must be absolute, try ${path.resolve(importPath)}`;
-    }
-    case 'Path does not exist': {
-      return 'Path does not exist (ENOENT)';
-    }
-    default: {
-      return message ?? 'Invalid import path';
-    }
-  }
-};
 
 @Injectable()
 export class LibraryService extends BaseService {
@@ -132,29 +115,7 @@ export class LibraryService extends BaseService {
     const handler = async (event: string, path: string) => {
       if (matcher(path)) {
         this.logger.debug(`File ${event} event received for ${path} in library ${library.id}`);
-        const existing = await this.assetRepository.getByLibraryIdAndOriginalPath(library.id, path);
-        if (existing) {
-          await this.jobRepository.queue({
-            name: JobName.LibrarySyncAssets,
-            data: {
-              libraryId: library.id,
-              assetIds: [existing.id],
-              importPaths: library.importPaths,
-              exclusionPatterns: library.exclusionPatterns,
-              progressCounter: 1,
-              totalAssets: 1,
-            },
-          });
-          return;
-        }
-        const newPaths = await this.assetRepository.filterNewExternalAssetPaths(library.id, [path]);
-        if (newPaths.length === 0) {
-          return;
-        }
-        await this.jobRepository.queue({
-          name: JobName.LibrarySyncFiles,
-          data: { libraryId: library.id, paths: [path] },
-        });
+        await queueWatchedFile(library, path, this.assetRepository, this.jobRepository);
       } else {
         this.logger.verbose(`Ignoring file ${event} event for ${path} in library ${library.id}`);
       }
@@ -338,23 +299,35 @@ export class LibraryService extends BaseService {
     validation.importPath = importPath;
     validation.isValid = false;
 
-    // Keep the historical check order: the media location check takes
-    // precedence over the absolute path check, as it did before the shared
-    // validation logic was extracted to `validateAbsoluteDir`
     if (StorageCore.isImmichPath(importPath)) {
       validation.message = 'Cannot use media upload folder for external libraries';
       return validation;
     }
 
-    const result = await validateAbsoluteDir({
-      path: importPath,
-      storageRepository: this.storageRepository,
-      requireWrite: false,
-      requireRead: true,
-    });
+    if (!isAbsolute(importPath)) {
+      validation.message = `Import path must be absolute, try ${path.resolve(importPath)}`;
+      return validation;
+    }
 
-    if (!result.isValid) {
-      validation.message = getLegacyImportPathMessage(result.message, importPath);
+    try {
+      const stat = await this.storageRepository.stat(importPath);
+      if (!stat.isDirectory()) {
+        validation.message = 'Not a directory';
+        return validation;
+      }
+    } catch (error: any) {
+      if (error.code === 'ENOENT') {
+        validation.message = 'Path does not exist (ENOENT)';
+        return validation;
+      }
+      validation.message = String(error);
+      return validation;
+    }
+
+    const isAccess = await this.storageRepository.checkFileExists(importPath, R_OK);
+
+    if (!isAccess) {
+      validation.message = 'Lacking read permission for folder';
       return validation;
     }
 
@@ -533,7 +506,12 @@ export class LibraryService extends BaseService {
         asset.ownerId === owner?.id &&
         isInsideUploadRoot(asset.originalPath, owner?.uploadRoot) &&
         isInLibrary(asset.originalPath);
-      await this.refreshFingerprint(asset, eligible ? stat : null);
+      await refreshFingerprint(asset, eligible ? stat : null, {
+        crypto: this.cryptoRepository,
+        storage: this.storageRepository,
+        library: this.libraryRepository,
+        logger: this.logger,
+      });
       const action = this.checkExistingAsset(asset, stat);
       switch (action) {
         case AssetSyncResult.DO_NOTHING: {
@@ -600,32 +578,6 @@ export class LibraryService extends BaseService {
     );
 
     return JobStatus.Success;
-  }
-
-  private async refreshFingerprint(
-    asset: { id: string; originalPath: string; externalFileVersion: string | null },
-    stat: Stats | null,
-  ) {
-    if (stat && fileVersion(stat) === asset.externalFileVersion) {
-      return;
-    }
-
-    let fingerprint;
-    if (stat) {
-      try {
-        fingerprint = await readFingerprint(asset.originalPath, stat, this.cryptoRepository, this.storageRepository);
-      } catch (error) {
-        this.logger.warn(`Cannot index ${asset.originalPath}: ${error}`);
-      }
-    }
-    if (fingerprint || asset.externalFileVersion) {
-      await this.libraryRepository.setFingerprint(
-        asset.id,
-        asset.originalPath,
-        asset.externalFileVersion,
-        fingerprint ?? { externalContentChecksum: null, externalFileVersion: null },
-      );
-    }
   }
 
   private checkExistingAsset(

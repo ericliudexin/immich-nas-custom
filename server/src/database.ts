@@ -1,4 +1,4 @@
-import { Selectable, ShallowDehydrateObject, sql } from 'kysely';
+import type { Selectable, ShallowDehydrateObject } from 'kysely';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
 import {
@@ -308,12 +308,6 @@ const user2Columns = [
   'user2.profileChangedAt',
 ] as const;
 
-// A path checksum still identifies each external-library entry. Mobile backup compares file bytes.
-const syncChecksum =
-  sql<Buffer>`case when asset."isOffline" = false and asset."deletedAt" is null and asset.status = 'active' then coalesce(asset."externalContentChecksum", asset.checksum) else asset.checksum end`.as(
-    'checksum',
-  );
-
 export const columns = {
   asset: [
     'asset.id',
@@ -449,7 +443,7 @@ export const columns = {
     'asset.ownerId',
     'asset.originalFileName',
     'asset.thumbhash',
-    syncChecksum,
+    'asset.checksum',
     'asset.fileCreatedAt',
     'asset.fileModifiedAt',
     'asset.createdAt',
@@ -471,7 +465,7 @@ export const columns = {
     'asset.ownerId',
     'asset.originalFileName',
     'asset.thumbhash',
-    syncChecksum,
+    'asset.checksum',
     'asset.fileCreatedAt',
     'asset.fileModifiedAt',
     'asset.createdAt',
@@ -492,7 +486,7 @@ export const columns = {
     'asset.ownerId',
     'asset.originalFileName',
     'asset.thumbhash',
-    syncChecksum,
+    'asset.checksum',
     'asset.fileCreatedAt',
     'asset.fileModifiedAt',
     'asset.localDateTime',

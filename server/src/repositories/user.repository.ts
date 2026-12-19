@@ -6,6 +6,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetType, AssetVisibility, UserStatus } from 'src/enum.js';
+import { updateWithUploadRoot } from 'src/repositories/external-content.js';
 import { DB } from 'src/schema/index.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import type { UserMetadata, UserMetadataItem } from 'src/types.js';
@@ -185,19 +186,7 @@ export class UserRepository {
       return this.updateUser(id, dto, db);
     }
 
-    const updateUploadRoot = async (tx: Kysely<DB>) => {
-      const user = await this.updateUser(id, dto, tx);
-      // Reissue checksums for assets in both the previous and the new upload root.
-      await tx
-        .updateTable('asset')
-        .set({ updatedAt: new Date() })
-        .where('ownerId', '=', asUuid(id))
-        .where('externalContentChecksum', 'is not', null)
-        .execute();
-      return user;
-    };
-
-    return db.isTransaction ? updateUploadRoot(db) : db.transaction().execute(updateUploadRoot);
+    return updateWithUploadRoot(db, id, (tx) => this.updateUser(id, dto, tx));
   }
 
   private updateUser(id: string, dto: Updateable<UserTable>, db: Kysely<DB>) {

@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
-import { JobName } from 'src/enum.js';
+import { defaults } from 'src/dtos/config.dto.js';
+import { CronJob, ImmichWorker, JobName } from 'src/enum.js';
+import { QueueService } from 'src/services/queue.service.js';
 import { SmartAlbumService } from 'src/services/smart-album.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { newUuid } from 'test/small.factory.js';
@@ -13,6 +15,25 @@ const makeRule = (overrides: Record<string, unknown> = {}) =>
     ownerIds: [],
     ...overrides,
   }) as any;
+
+it('schedules smart album sync only on the worker holding the nightly jobs lock', async () => {
+  const { sut, mocks } = newTestService(QueueService);
+  mocks.config.getWorker.mockReturnValue(ImmichWorker.Api);
+  mocks.database.tryLock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  mocks.cron.create.mockReturnValue(undefined);
+  mocks.job.queue.mockResolvedValue();
+
+  await sut.onConfigInit({ newConfig: defaults });
+  expect(mocks.cron.create).not.toHaveBeenCalled();
+
+  await sut.onConfigInit({ newConfig: defaults });
+  const schedules = mocks.cron.create.mock.calls.filter(([job]) => job.name === CronJob.SmartAlbumSync);
+  expect(schedules).toHaveLength(1);
+  const [[schedule]] = schedules;
+  expect(schedule).toMatchObject({ expression: '*/10 * * * *', start: true });
+  schedule.onTick();
+  expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({ name: JobName.SmartAlbumSyncAll });
+});
 
 describe(SmartAlbumService.name, () => {
   let sut: SmartAlbumService;

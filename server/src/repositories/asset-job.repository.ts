@@ -5,6 +5,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
+import { assetsForMetadataExtraction } from 'src/repositories/metadata-extraction.js';
 import { DB } from 'src/schema/index.js';
 import {
   anyUuid,
@@ -54,10 +55,20 @@ export class AssetJobRepository {
     return this.db
       .selectFrom('asset')
       .where('asset.id', '=', asUuid(id))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.isOffline', '=', false)
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
       .limit(1)
       .executeTakeFirst();
+  }
+
+  async needsMetadataExtraction(id: string) {
+    const asset = await assetsForMetadataExtraction(this.db, false)
+      .where('asset.id', '=', asUuid(id))
+      .executeTakeFirst();
+
+    return !!asset;
   }
 
   @GenerateSql({ params: [{ force: false, fullsizeEnabled: true }], stream: true })
@@ -197,7 +208,7 @@ export class AssetJobRepository {
   streamForSearchDuplicates(force?: boolean) {
     return this.db
       .selectFrom('asset')
-      .select(['asset.id', 'asset.ownerId'])
+      .select(['asset.id'])
       .where('asset.deletedAt', 'is', null)
       .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
       .$call(withDefaultVisibility)
@@ -212,7 +223,7 @@ export class AssetJobRepository {
   @GenerateSql({ params: [], stream: true })
   streamForEncodeClip(force?: boolean) {
     return this.assetsWithPreviews()
-      .select(['asset.id', 'asset.ownerId'])
+      .select(['asset.id'])
       .$if(!force, (qb) =>
         qb.where((eb) => eb.not((eb) => eb.exists(eb.selectFrom('smart_search').whereRef('assetId', '=', 'asset.id')))),
       )
@@ -366,18 +377,7 @@ export class AssetJobRepository {
 
   @GenerateSql({ params: [], stream: true })
   streamForMetadataExtraction(force?: boolean) {
-    return this.db
-      .selectFrom('asset')
-      .select(['asset.id'])
-      .$if(!force, (qb) =>
-        qb
-          .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
-          .where((eb) =>
-            eb.or([eb('asset_job_status.metadataExtractedAt', 'is', null), eb('asset_job_status.assetId', 'is', null)]),
-          ),
-      )
-      .where('asset.deletedAt', 'is', null)
-      .stream();
+    return assetsForMetadataExtraction(this.db, force).stream();
   }
 
   private storageTemplateAssetQuery() {
@@ -428,6 +428,8 @@ export class AssetJobRepository {
     return this.db
       .selectFrom('asset')
       .select(['asset.id'])
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.isOffline', '=', false)
       .$if(!force, (qb) =>
         qb.where((eb) =>
           eb.not(
@@ -448,7 +450,7 @@ export class AssetJobRepository {
   streamForDetectFacesJob(force?: boolean) {
     return this.assetsWithPreviews()
       .$if(force === false, (qb) => qb.where('job_status.facesRecognizedAt', 'is', null))
-      .select(['asset.id', 'asset.ownerId'])
+      .select(['asset.id'])
       .orderBy('asset.fileCreatedAt', 'desc')
       .stream();
   }
@@ -457,7 +459,7 @@ export class AssetJobRepository {
   streamForOcrJob(force?: boolean) {
     return this.db
       .selectFrom('asset')
-      .select(['asset.id', 'asset.ownerId'])
+      .select(['asset.id'])
       .$if(!force, (qb) =>
         qb
           .innerJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')

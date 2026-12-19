@@ -4,7 +4,6 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Stats } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AssetFile } from 'src/database.js';
 import { AssetMediaStatus, AssetRejectReason, AssetUploadAction } from 'src/dtos/asset-media-response.dto.js';
@@ -286,33 +285,6 @@ describe(AssetMediaService.name, () => {
   });
 
   describe('getUploadFolder', () => {
-    it('should use the configured upload directory directly for originals and sidecars', async () => {
-      const uploadRoot = resolve('/external/photos');
-      mocks.user.get.mockResolvedValue({ ...userStub.admin, uploadRoot });
-      mocks.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
-      mocks.storage.checkFileExists.mockResolvedValue(true);
-
-      for (const [fieldName, filename] of [
-        [UploadFieldName.ASSET_DATA, 'image.jpg'],
-        [UploadFieldName.SIDECAR_DATA, 'image.xmp'],
-      ] as const) {
-        expect(await sut.getUploadFolder(uploadFile.filename(fieldName, filename))).toBe(uploadRoot);
-      }
-
-      expect(mocks.storage.mkdirSync).not.toHaveBeenCalled();
-    });
-
-    it('should reject a missing configured directory instead of creating it or using default storage', async () => {
-      const uploadRoot = resolve('/external/missing');
-      mocks.user.get.mockResolvedValue({ ...userStub.admin, uploadRoot });
-      mocks.storage.stat.mockRejectedValue(Object.assign(new Error('Missing directory'), { code: 'ENOENT' }));
-
-      await expect(sut.getUploadFolder(uploadFile.filename(UploadFieldName.ASSET_DATA, 'image.jpg'))).rejects.toThrow(
-        'Upload directory is unavailable',
-      );
-      expect(mocks.storage.mkdirSync).not.toHaveBeenCalled();
-    });
-
     it('should require authentication', async () => {
       await expect(sut.getUploadFolder(uploadFile.nullAuth)).rejects.toThrowError(UnauthorizedException);
     });

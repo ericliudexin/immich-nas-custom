@@ -4,10 +4,11 @@ import { InjectKysely } from 'nestjs-kysely';
 import { createReadStream, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import readLine from 'node:readline';
-import { z } from 'zod';
 import { citiesFile, reverseGeocodeMaxDistance } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility, SystemMetadataKey } from 'src/enum.js';
+import { readChineseCityNames } from 'src/repositories/chinese-city-names.js';
+import { getChinesePrefecture } from 'src/repositories/chinese-prefectures.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -42,8 +43,6 @@ interface CountryNames {
   byAlpha2: Map<string, string>;
   byAlpha3: Map<string, string>;
 }
-
-const cityNamesSchema = z.record(z.string().regex(/^[1-9]\d*$/), z.string().trim().min(1).max(200));
 
 @Injectable()
 export class MapRepository {
@@ -177,14 +176,17 @@ export class MapRepository {
     if (response) {
       this.logger.verboseFn(() => `Raw: ${JSON.stringify(response, null, 2)}`);
 
-      const { id, countryCode, name, admin1Name } = response;
+      const { countryCode, name, admin1Name } = response;
       const country = countryNames.byAlpha2.get(countryCode) ?? null;
       const state = admin1Name;
-      this.cityNamesZhHans ??= this.readCityNamesZhHans();
-      const chineseCityNames = await this.cityNamesZhHans;
-      const city = chineseCityNames.get(id) ?? name;
+      const prefecture = getChinesePrefecture(response);
+      if (prefecture) {
+        return { country, state, city: prefecture };
+      }
 
-      return { country, state, city };
+      this.cityNamesZhHans ??= readChineseCityNames(this.configRepository, this.logger);
+      const names = await this.cityNamesZhHans;
+      return { country, state, city: names.get(response.id) ?? name };
     }
 
     this.logger.log(
@@ -214,20 +216,6 @@ export class MapRepository {
     const city = null;
 
     return { country, state, city };
-  }
-
-  private async readCityNamesZhHans(): Promise<Map<number, string>> {
-    const { resourcePaths } = this.configRepository.getEnv();
-    const filePath = resourcePaths.geodata.cityNamesZhHans;
-    try {
-      const names = cityNamesSchema.parse(JSON.parse(await readFile(filePath, 'utf8')));
-      return new Map(Object.entries(names).map(([id, name]) => [Number(id), name]));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        this.logger.warn(`Could not load Chinese city names from ${filePath}`);
-      }
-      return new Map();
-    }
   }
 
   // init() skips the geodata import when it is up to date, so load the names on demand

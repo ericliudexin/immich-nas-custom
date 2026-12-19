@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetFileType } from 'src/enum.js';
+import { AssetFileType, AssetType } from 'src/enum.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -30,6 +30,40 @@ beforeAll(async () => {
 });
 
 describe(AssetJobRepository.name, () => {
+  it('should skip extracted metadata without requiring GPS or camera tags', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset: legacy } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
+    const { asset: uploaded } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
+    const { asset: video } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video, duration: 0 });
+    const { asset: completed } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
+    const { asset: offline } = await ctx.newAsset({ ownerId: user.id, isOffline: true });
+
+    const extractedExif = {
+      dateTimeOriginal: new Date(),
+      modifyDate: new Date(),
+      fileSizeInByte: 1024,
+      exifImageWidth: 100,
+      exifImageHeight: 100,
+    };
+    await ctx.newExif({ assetId: legacy.id, ...extractedExif });
+    await ctx.newExif({ assetId: video.id, ...extractedExif });
+    await ctx.newExif({ assetId: uploaded.id, fileSizeInByte: 1024 });
+    await ctx.newJobStatus({ assetId: completed.id, metadataExtractedAt: new Date() });
+
+    await expect(consume(sut.streamForMetadataExtraction(false))).resolves.toEqual(
+      expect.arrayContaining([{ id: uploaded.id }, { id: video.id }]),
+    );
+    const missing = await consume(sut.streamForMetadataExtraction(false));
+    for (const asset of [legacy, completed, offline]) {
+      expect(missing).not.toContainEqual({ id: asset.id });
+      await expect(sut.needsMetadataExtraction(asset.id)).resolves.toBe(false);
+    }
+    await expect(sut.needsMetadataExtraction(uploaded.id)).resolves.toBe(true);
+    await expect(sut.needsMetadataExtraction(video.id)).resolves.toBe(true);
+    await expect(consume(sut.streamForMetadataExtraction(true))).resolves.toContainEqual({ id: legacy.id });
+  });
+
   describe('streamForThumbnailJob', () => {
     it('should work', async () => {
       const { sut } = setup();

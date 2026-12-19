@@ -76,10 +76,8 @@ export class SmartInfoService extends BaseService {
       await this.databaseRepository.setDimensionSize(dimSize);
     }
 
-    for await (const eligible of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForEncodeClip(force))) {
-      await this.jobRepository.queueAll(
-        eligible.map((asset) => ({ name: JobName.SmartSearch, data: { id: asset.id } })),
-      );
+    for await (const assets of this.mlPolicy.eligibleBatches(this.assetJobRepository.streamForEncodeClip(force))) {
+      await this.jobRepository.queueAll(assets.map((asset) => ({ name: JobName.SmartSearch, data: { id: asset.id } })));
     }
 
     return JobStatus.Success;

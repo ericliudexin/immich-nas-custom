@@ -5,6 +5,7 @@ import { UploadFieldName } from 'src/dtos/asset-media.dto.js';
 import { StorageFolder } from 'src/enum.js';
 import type { StorageRepository } from 'src/repositories/storage.repository.js';
 import type { UserRepository } from 'src/repositories/user.repository.js';
+import { isDatedUploadPath, usesDatedUploads } from 'src/services/shared/dated-upload.js';
 import { validateAbsoluteDir } from 'src/utils/path.js';
 
 async function validateRoot(path: string, storageRepository: StorageRepository, error: string) {
@@ -35,12 +36,15 @@ export async function getUploadFolder(
   uuid: string,
   userRepository: UserRepository,
   storageRepository: StorageRepository,
+  useManagedStaging = false,
 ) {
   if (fieldName !== UploadFieldName.PROFILE_DATA) {
     const user = await userRepository.get(userId, {});
     if (user?.uploadRoot) {
       await validateRoot(user.uploadRoot, storageRepository, 'Upload directory is unavailable');
-      return user.uploadRoot;
+      if (!useManagedStaging) {
+        return user.uploadRoot;
+      }
     }
   }
 
@@ -52,12 +56,32 @@ export async function getUploadFolder(
   return folder;
 }
 
+export type TemplateLocation = {
+  storageLabel: string | null;
+  uploadRoot?: string | null;
+  skipDatedUploads?: boolean;
+};
+
+export function getTemplateLocation(
+  user: { storageLabel?: string | null; uploadRoot?: string | null } | undefined,
+  template?: { enabled: boolean; template: string },
+): TemplateLocation {
+  return {
+    storageLabel: user?.storageLabel || null,
+    uploadRoot: user?.uploadRoot,
+    // Only the single-asset job preserves the path chosen at upload time.
+    skipDatedUploads: template && usesDatedUploads(template),
+  };
+}
+
 export function getTemplateRoot(
-  originalPath: string,
-  ownerId: string,
-  storageLabel: string | null,
-  uploadRoot?: string | null,
+  { originalPath, ownerId }: { originalPath: string; ownerId: string },
+  { storageLabel, uploadRoot, skipDatedUploads }: TemplateLocation,
 ) {
+  if (skipDatedUploads && isDatedUploadPath(originalPath, uploadRoot)) {
+    return;
+  }
+
   if (StorageCore.isImmichPath(originalPath)) {
     return StorageCore.getLibraryFolder({ id: ownerId, storageLabel });
   }

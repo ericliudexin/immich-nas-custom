@@ -27,6 +27,7 @@ import {
   CalendarHeatmapType,
   ChecksumAlgorithm,
 } from 'src/enum.js';
+import { getExternalBackupCandidates, indexedByLibraryOrOwner } from 'src/repositories/external-content.js';
 import { DB } from 'src/schema/index.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
@@ -688,24 +689,7 @@ export class AssetRepository {
   }
 
   getExternalBackupCandidates(ownerId: string, checksums: Buffer[]) {
-    return this.db
-      .selectFrom('asset')
-      .innerJoin('user', 'user.id', 'asset.ownerId')
-      .select([
-        'asset.id',
-        'asset.originalPath',
-        'asset.externalContentChecksum',
-        'asset.externalFileVersion',
-        'user.uploadRoot',
-      ])
-      .where('asset.ownerId', '=', ownerId)
-      .where('asset.isExternal', '=', true)
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.status', '=', AssetStatus.Active)
-      .where('asset.isOffline', '=', false)
-      .where('asset.externalContentChecksum', 'in', checksums)
-      .orderBy('asset.id')
-      .execute();
+    return getExternalBackupCandidates(this.db, ownerId, checksums);
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.BUFFER] })
@@ -1170,15 +1154,7 @@ export class AssetRepository {
               .selectFrom('asset')
               .select('originalPath')
               .whereRef('asset.originalPath', '=', eb.ref('path'))
-              .where((qb) =>
-                qb.or([
-                  qb('libraryId', '=', asUuid(libraryId)),
-                  qb.and([
-                    qb('libraryId', 'is', null),
-                    qb('ownerId', '=', qb.selectFrom('library').select('ownerId').where('id', '=', asUuid(libraryId))),
-                  ]),
-                ]),
-              ),
+              .where(indexedByLibraryOrOwner(libraryId)),
           ),
         ),
       )

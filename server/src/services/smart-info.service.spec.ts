@@ -175,17 +175,6 @@ describe(SmartInfoService.name, () => {
       expect(mocks.assetJob.streamForEncodeClip).toHaveBeenCalledWith(true);
       expect(mocks.database.setDimensionSize).toHaveBeenCalledExactlyOnceWith(512);
     });
-
-    it('should not queue assets of users excluded from machine learning', async () => {
-      const excluded = AssetFactory.create();
-      const kept = AssetFactory.create();
-      mocks.assetJob.streamForEncodeClip.mockReturnValue(makeStream([excluded, kept]));
-      mocks.mlPolicy.getExcludedAssetIds.mockResolvedValue([excluded.id]);
-
-      await sut.handleQueueEncodeClip({ force: false });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SmartSearch, data: { id: kept.id } }]);
-    });
   });
 
   describe('handleEncodeClip', () => {

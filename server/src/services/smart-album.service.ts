@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { SmartAlbumRuleUpsertDto } from 'src/dtos/smart-album.dto.js';
-import { AssetStatus, AssetVisibility, JobName, JobStatus, QueueName } from 'src/enum.js';
+import { AssetStatus, AssetVisibility, CronJob, JobName, JobStatus, QueueName } from 'src/enum.js';
+import type { CronCreate } from 'src/repositories/cron.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { JobRepository } from 'src/repositories/job.repository.js';
+import type { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
@@ -20,6 +23,15 @@ interface SmartAlbumAsset {
   status: AssetStatus;
   visibility: AssetVisibility;
   deletedAt: Date | null;
+}
+
+export function smartAlbumSchedule(jobs: JobRepository, logger: LoggingRepository): CronCreate {
+  return {
+    name: CronJob.SmartAlbumSync,
+    expression: '*/10 * * * *',
+    start: true,
+    onTick: () => handlePromiseError(jobs.queue({ name: JobName.SmartAlbumSyncAll }), logger),
+  };
 }
 
 @Injectable()

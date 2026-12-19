@@ -2,9 +2,10 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { OnEvent } from 'src/decorators.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { JobCreateDto } from 'src/dtos/job.dto.js';
-import { AssetType, AssetVisibility, IntegrityReport, JobName, JobStatus, ManualJobName } from 'src/enum.js';
+import { AssetType, AssetVisibility, IntegrityReport, JobName, ManualJobName } from 'src/enum.js';
 import { ArgsOf } from 'src/repositories/event.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { shouldRunFollowUp } from 'src/services/shared/job-follow-up.js';
 import type { JobItem } from 'src/types.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 
@@ -88,7 +89,7 @@ export class JobService extends BaseService {
       await this.eventRepository.emit('JobStart', queueName, job);
       const response = await this.jobRepository.run(job);
       await this.eventRepository.emit('JobSuccess', { job, response });
-      if (response && typeof response === 'string' && [JobStatus.Success, JobStatus.Skipped].includes(response)) {
+      if (await shouldRunFollowUp(job, response, this.assetJobRepository)) {
         await this.onDone(job);
       }
     } catch (error: Error | any) {
@@ -173,16 +174,7 @@ export class JobService extends BaseService {
           break;
         }
 
-        const ownerExcludedFromMl = await this.mlPolicy.isExcluded(asset.ownerId, asset.id);
-        const jobs: JobItem[] = [];
-
-        if (!ownerExcludedFromMl) {
-          jobs.push(
-            { name: JobName.SmartSearch, data: item.data },
-            { name: JobName.AssetDetectFaces, data: item.data },
-            { name: JobName.Ocr, data: item.data },
-          );
-        }
+        const jobs = await this.mlPolicy.getAnalysisJobs(asset, item.data);
 
         if (asset.type === AssetType.Video) {
           jobs.push({ name: JobName.AssetEncodeVideo, data: item.data });
