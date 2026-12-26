@@ -6,6 +6,8 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
   return {
     create: vitest.fn(),
     createAll: vitest.fn(),
+    getMoveSources: vitest.fn(),
+    relocateExternal: vitest.fn(),
     filterNewExternalAssetPaths: vitest.fn(),
     upsertExif: vitest.fn(),
     updateAllExif: vitest.fn(),

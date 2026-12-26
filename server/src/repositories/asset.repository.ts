@@ -556,6 +556,40 @@ export class AssetRepository {
       .executeTakeFirst();
   }
 
+  getMoveSources(ownerId: string, libraryId: string, checksum: Buffer) {
+    return this.db
+      .selectFrom('asset')
+      .select(['id', 'originalPath', 'updateId'])
+      .where('ownerId', '=', asUuid(ownerId))
+      .where('libraryId', '=', asUuid(libraryId))
+      .where('isExternal', '=', true)
+      .where('externalContentChecksum', '=', checksum)
+      .where('status', '=', AssetStatus.Active)
+      .where((eb) => eb.or([eb('deletedAt', 'is', null), eb('isOffline', '=', true)]))
+      .limit(2)
+      .execute();
+  }
+
+  async relocateExternal(
+    source: { id: string; originalPath: string; updateId: string },
+    destination: { originalPath: string; checksum: Buffer; externalFileVersion: string },
+  ) {
+    return this.db
+      .updateTable('asset')
+      .set({
+        ...destination,
+        checksumAlgorithm: ChecksumAlgorithm.sha1Path,
+        isOffline: false,
+        deletedAt: null,
+      })
+      .where('id', '=', asUuid(source.id))
+      .where('updateId', '=', asUuid(source.updateId))
+      .where('originalPath', '=', source.originalPath)
+      .where('isExternal', '=', true)
+      .returning('id')
+      .executeTakeFirst();
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getLivePhotoCount(motionId: string): Promise<number> {
     const [{ count }] = await this.db
@@ -1154,6 +1188,7 @@ export class AssetRepository {
     return this.db
       .updateTable('asset')
       .set((eb) => ({ isOffline: true, deletedAt: eb.fn.coalesce('deletedAt', eb.val(createdBefore)) }))
+      .where('updatedAt', '<', createdBefore)
       .where('id', '=', anyUuid(ids))
       .where('createdAt', '<', createdBefore)
       .execute();

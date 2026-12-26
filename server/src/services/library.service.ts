@@ -36,6 +36,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { readFingerprint, refreshFingerprint } from 'src/services/shared/external-content.js';
 import { isInsideUploadRoot } from 'src/services/shared/upload-root.js';
 import type { JobOf } from 'src/types.js';
+import { isStudentPhoto } from 'src/utils/backup-path.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 import { compareUtf8, requireAscending } from 'src/utils/ordered.js';
@@ -380,13 +381,20 @@ export class LibraryService extends BaseService {
     }
 
     const assetImports: Insertable<AssetTable>[] = [];
+    const movedIds: string[] = [];
     const owner = await this.userRepository.get(library.ownerId, {});
     const paths = await this.assetRepository.filterNewExternalAssetPaths(library.id, job.paths);
     for (let offset = 0; offset < paths.length; offset += fingerprintConcurrency) {
       await Promise.all(
         paths.slice(offset, offset + fingerprintConcurrency).map(async (filePath) => {
           try {
-            assetImports.push(await this.processEntity(filePath, library.ownerId, job.libraryId, owner?.uploadRoot));
+            const asset = await this.processEntity(filePath, library.ownerId, job.libraryId, owner?.uploadRoot);
+            const moved = await this.matchStudentMove(asset, owner?.uploadRoot);
+            if (moved) {
+              movedIds.push(moved.id);
+            } else {
+              assetImports.push(asset);
+            }
           } catch (error) {
             this.logger.error(`Error processing ${filePath} for library ${job.libraryId}: ${error}`);
           }
@@ -394,7 +402,7 @@ export class LibraryService extends BaseService {
       );
     }
 
-    const assetIds = await this.assetRepository.createAll(assetImports);
+    const assetIds = assetImports.length ? await this.assetRepository.createAll(assetImports) : [];
 
     this.logger.log(`Imported ${assetIds.length} file(s) into library ${job.libraryId}`);
 
@@ -404,7 +412,7 @@ export class LibraryService extends BaseService {
       ),
     );
 
-    await this.queuePostSyncJobs(assetIds);
+    await this.queuePostSyncJobs([...assetIds, ...movedIds]);
 
     return JobStatus.Success;
   }
@@ -528,7 +536,7 @@ export class LibraryService extends BaseService {
     asset: Pick<LibraryScanAsset, 'id' | 'originalPath' | 'externalFileVersion'>,
     root?: string | null,
   ) {
-    if (!isInsideUploadRoot(asset.originalPath, root)) {
+    if (!isInsideUploadRoot(asset.originalPath, root) && !isStudentPhoto(asset.originalPath, root)) {
       return;
     }
     const stat = await this.storageRepository.stat(asset.originalPath).catch(() => null);
@@ -556,13 +564,39 @@ export class LibraryService extends BaseService {
     }
   }
 
+  private async matchStudentMove(asset: Awaited<ReturnType<LibraryService['processEntity']>>, root?: string | null) {
+    const { ownerId, libraryId, originalPath, checksum, externalContentChecksum, externalFileVersion } = asset;
+    if (!externalContentChecksum || !externalFileVersion || !isStudentPhoto(originalPath, root)) {
+      return;
+    }
+    const sources = await this.assetRepository.getMoveSources(ownerId, libraryId, externalContentChecksum);
+    const [source] = sources;
+    if (
+      sources.length !== 1 ||
+      !isInsideUploadRoot(source.originalPath, root) ||
+      path.basename(source.originalPath) !== path.basename(originalPath)
+    ) {
+      return;
+    }
+    try {
+      await this.storageRepository.stat(source.originalPath);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        return;
+      }
+    }
+    return this.assetRepository.relocateExternal(source, { originalPath, checksum, externalFileVersion });
+  }
+
   private async processEntity(filePath: string, ownerId: string, libraryId: string, uploadRoot?: string | null) {
     const assetPath = path.normalize(filePath);
     const stat = await this.storageRepository.stat(assetPath);
 
-    const fingerprint = isInsideUploadRoot(assetPath, uploadRoot)
-      ? await readFingerprint(assetPath, stat, this.cryptoRepository, this.storageRepository)
-      : undefined;
+    const fingerprint =
+      isInsideUploadRoot(assetPath, uploadRoot) || isStudentPhoto(assetPath, uploadRoot)
+        ? await readFingerprint(assetPath, stat, this.cryptoRepository, this.storageRepository)
+        : undefined;
     return {
       ...fingerprint,
       ownerId,

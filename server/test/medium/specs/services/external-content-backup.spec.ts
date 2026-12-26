@@ -142,6 +142,19 @@ it('backfills legacy paths, syncs file hashes before upload and invalidates repl
     expect((await sync()).filter((row) => row.checksum.equals(hash)).map((row) => row.id)).toEqual([managed.id]);
     await ctx.get(AssetRepository).remove(managed);
 
+    const { result: reserved } = await ctx.newAsset({
+      ownerId: user.id,
+      libraryId: library.id,
+      originalPath: path.join(root, 'live-photo.mov'),
+      isExternal: true,
+      checksum: hash,
+      checksumAlgorithm: ChecksumAlgorithm.sha1File,
+    });
+    const withLivePhoto = await sync();
+    expect(withLivePhoto.filter((row) => row.checksum.equals(hash)).map((row) => row.id)).toEqual([reserved.id]);
+    expect(new Set(withLivePhoto.map((row) => row.checksum.toString('hex'))).size).toBe(3);
+    await ctx.get(AssetRepository).remove(reserved);
+
     const beforeRootChange = new Map((await sync()).map((row) => [row.id, row.updateId]));
     await ctx.get(UserRepository).update(user.id, { uploadRoot: null });
     const afterRootChange = (await sync()).filter((row) => row.updateId !== beforeRootChange.get(row.id));

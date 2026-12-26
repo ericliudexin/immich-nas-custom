@@ -1,7 +1,8 @@
 import { sql, type ExpressionBuilder } from 'kysely';
-import { sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { AssetStatus } from 'src/enum.js';
 import type { DB } from 'src/schema/index.js';
+import { studentRoot } from 'src/utils/backup-path.js';
 
 export function syncAssetChecksum(userId: string) {
   // The mobile backup query counts matching rows, so expose a content hash only once per owner.
@@ -10,6 +11,11 @@ export function syncAssetChecksum(userId: string) {
       SELECT 1 FROM asset AS managed
       WHERE managed."ownerId" = asset."ownerId" AND managed."libraryId" IS NULL
         AND managed.checksum = asset."externalContentChecksum"
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM asset AS reserved
+      WHERE reserved."ownerId" = asset."ownerId" AND reserved."libraryId" = asset."libraryId"
+        AND reserved.checksum = asset."externalContentChecksum" AND reserved.id <> asset.id
     )
     AND NOT EXISTS (
       SELECT 1 FROM asset AS candidate
@@ -22,10 +28,15 @@ export function syncAssetChecksum(userId: string) {
 
 function indexedUploadRootAsset(alias: 'asset' | 'candidate') {
   const column = (name: string) => sql.ref(`${alias}.${name}`);
+  const root = studentRoot();
+  const student = root
+    ? sql`OR (rtrim("assetOwner"."uploadRoot", ${sep}) = ${join(dirname(root), 'photos')}
+        AND starts_with(${column('originalPath')}, ${root + sep}))`
+    : sql``;
   return sql<boolean>`${column('isExternal')} AND NOT ${column('isOffline')}
     AND ${column('deletedAt')} IS NULL AND ${column('status')} = ${AssetStatus.Active}
     AND ${column('externalContentChecksum')} IS NOT NULL AND ${column('externalFileVersion')} IS NOT NULL
-    AND starts_with(${column('originalPath')}, rtrim("assetOwner"."uploadRoot", ${sep}) || ${sep})`;
+    AND (starts_with(${column('originalPath')}, rtrim("assetOwner"."uploadRoot", ${sep}) || ${sep}) ${student})`;
 }
 
 export function eligibleFaceOwner(eb: ExpressionBuilder<DB, 'asset_face_audit'>, userId: string) {

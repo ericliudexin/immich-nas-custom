@@ -408,7 +408,6 @@ select
   "asset"."ownerId",
   "asset"."originalFileName",
   "asset"."thumbhash",
-  "asset"."checksum",
   "asset"."fileCreatedAt",
   "asset"."fileModifiedAt",
   "asset"."createdAt",
@@ -424,13 +423,73 @@ select
   "asset"."width",
   "asset"."height",
   "asset"."isEdited",
-  "asset"."updateId"
+  "asset"."updateId",
+  CASE
+    WHEN asset."ownerId" = $1
+    AND "asset"."isExternal"
+    AND NOT "asset"."isOffline"
+    AND "asset"."deletedAt" IS NULL
+    AND "asset"."status" = $2
+    AND "asset"."externalContentChecksum" IS NOT NULL
+    AND "asset"."externalFileVersion" IS NOT NULL
+    AND (
+      starts_with(
+        "asset"."originalPath",
+        rtrim("assetOwner"."uploadRoot", $3) || $4
+      )
+    )
+    AND NOT EXISTS (
+      SELECT
+        1
+      FROM
+        asset AS managed
+      WHERE
+        managed."ownerId" = asset."ownerId"
+        AND managed."libraryId" IS NULL
+        AND managed.checksum = asset."externalContentChecksum"
+    )
+    AND NOT EXISTS (
+      SELECT
+        1
+      FROM
+        asset AS reserved
+      WHERE
+        reserved."ownerId" = asset."ownerId"
+        AND reserved."libraryId" = asset."libraryId"
+        AND reserved.checksum = asset."externalContentChecksum"
+        AND reserved.id <> asset.id
+    )
+    AND NOT EXISTS (
+      SELECT
+        1
+      FROM
+        asset AS candidate
+      WHERE
+        candidate."ownerId" = asset."ownerId"
+        AND candidate."externalContentChecksum" = asset."externalContentChecksum"
+        AND candidate.id < asset.id
+        AND "candidate"."isExternal"
+        AND NOT "candidate"."isOffline"
+        AND "candidate"."deletedAt" IS NULL
+        AND "candidate"."status" = $5
+        AND "candidate"."externalContentChecksum" IS NOT NULL
+        AND "candidate"."externalFileVersion" IS NOT NULL
+        AND (
+          starts_with(
+            "candidate"."originalPath",
+            rtrim("assetOwner"."uploadRoot", $6) || $7
+          )
+        )
+    ) THEN asset."externalContentChecksum"
+    ELSE asset.checksum
+  END as "checksum"
 from
   "asset" as "asset"
+  inner join "user" as "assetOwner" on "assetOwner"."id" = "asset"."ownerId"
 where
-  "asset"."updateId" < $1
-  and "asset"."updateId" > $2
-  and "ownerId" = $3
+  "asset"."updateId" < $8
+  and "asset"."updateId" > $9
+  and "asset"."ownerId" = $10
 order by
   "asset"."updateId" asc
 

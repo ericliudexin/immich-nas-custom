@@ -10,6 +10,7 @@ import { Resource } from 'src/resource-paths.js';
 import { LibraryService, diffLibrary } from 'src/services/library.service.js';
 import type { ILibraryFileJob } from 'src/types.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
+import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
 import { makeMockWatcher } from 'test/repositories/storage.repository.mock.js';
@@ -228,6 +229,43 @@ describe(LibraryService.name, () => {
     });
   });
   describe('handleSyncFiles', () => {
+    it.each(['missing', 'present', 'ambiguous', 'denied'])(
+      'checks the source before a student move (%s)',
+      async (mode) => {
+        vitest.stubEnv('IMMICH_STUDENT_PHOTO_ROOT', '/media/student_photos');
+        try {
+          const library = factory.library();
+          const owner = UserFactory.create({ uploadRoot: '/media/photos' });
+          const dest = '/media/student_photos/2026/12/test.jpg';
+          const source = { id: 'existing', originalPath: '/media/photos/test.jpg', updateId: 'version' };
+          mocks.library.get.mockResolvedValue(library);
+          mocks.user.get.mockResolvedValue(owner);
+          mocks.asset.filterNewExternalAssetPaths.mockResolvedValue([dest]);
+          mocks.asset.getMoveSources.mockResolvedValue(mode === 'ambiguous' ? [source, source] : [source]);
+          mocks.asset.relocateExternal.mockResolvedValue({ id: source.id });
+          mocks.asset.createAll.mockResolvedValue([]);
+          mocks.job.queueAll.mockResolvedValue();
+          mocks.crypto.hashFile.mockResolvedValue(Buffer.from('same'));
+          mocks.storage.stat.mockImplementation(async (file) => {
+            if (file.toString().endsWith('photos/test.jpg') && mode !== 'present') {
+              throw Object.assign(new Error(), { code: mode === 'missing' ? 'ENOENT' : 'EACCES' });
+            }
+            return { mtime: new Date(0), size: 12 } as Stats;
+          });
+          await sut.handleSyncFiles({ libraryId: library.id, paths: [dest] });
+          expect(mocks.asset.relocateExternal).toHaveBeenCalledTimes(mode === 'missing' ? 1 : 0);
+          expect(mocks.asset.createAll).toHaveBeenCalledTimes(mode === 'missing' ? 0 : 1);
+          if (mode === 'missing') {
+            expect(mocks.job.queueAll).toHaveBeenCalledWith([
+              { name: JobName.SidecarCheck, data: { id: source.id, source: 'upload' } },
+            ]);
+          }
+        } finally {
+          vitest.unstubAllEnvs();
+        }
+      },
+    );
+
     it('should not import an asset to a soft deleted library', async () => {
       const library = factory.library({ deletedAt: new Date() });
 

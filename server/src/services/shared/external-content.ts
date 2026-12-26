@@ -6,6 +6,7 @@ import type { LibraryRepository } from 'src/repositories/library.repository.js';
 import type { LoggingRepository } from 'src/repositories/logging.repository.js';
 import type { StorageRepository } from 'src/repositories/storage.repository.js';
 import { isInsideUploadRoot } from 'src/services/shared/upload-root.js';
+import { isStudentPhoto } from 'src/utils/backup-path.js';
 
 function fileVersion(stat: Stats) {
   return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
@@ -44,7 +45,8 @@ export async function findExternalBackupMatches(
       !key ||
       matches.has(key) ||
       candidate.originalPath === incomingPath ||
-      !isInsideUploadRoot(candidate.originalPath, candidate.uploadRoot)
+      (!isInsideUploadRoot(candidate.originalPath, candidate.uploadRoot) &&
+        !isStudentPhoto(candidate.originalPath, candidate.uploadRoot))
     ) {
       continue;
     }
@@ -78,7 +80,7 @@ export async function refreshFingerprint(
       repositories.logger.warn(`Cannot index ${asset.originalPath}: ${error}`);
     }
   }
-  if (fingerprint || asset.externalFileVersion) {
+  if (fingerprint || (stat && asset.externalFileVersion)) {
     await repositories.library.setFingerprint(
       asset.id,
       asset.originalPath,
