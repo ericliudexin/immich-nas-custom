@@ -1082,7 +1082,7 @@ describe(LibraryService.name, () => {
       expect(events).toEqual([]);
     });
 
-    it('should restore an offline asset when its file comes back', async () => {
+    it('should restore an offline asset once when its file comes back twice in one batch', async () => {
       const { ctx } = setup();
       const assetPath = await createFile(join(importPath, 'asset.png'));
       const library = await ctx.createLibrary({ importPaths: [importPath] });
@@ -1450,7 +1450,9 @@ describe(LibraryService.name, () => {
       const emit = ctx.getMock(EventRepository).emit;
       emit.mockClear();
 
-      await expect(sut.handleSyncFiles({ libraryId: library.id, paths: [assetPath] })).resolves.toBe(JobStatus.Success);
+      await expect(sut.handleSyncFiles({ libraryId: library.id, paths: [assetPath, assetPath] })).resolves.toBe(
+        JobStatus.Success,
+      );
 
       await expect(ctx.getAsset(assetPath)).resolves.toEqual({ ...imported, isOffline: false, deletedAt: null });
       expect(emit).not.toHaveBeenCalled();

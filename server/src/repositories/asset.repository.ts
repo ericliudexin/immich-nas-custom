@@ -1169,9 +1169,12 @@ export class AssetRepository {
       .select('originalPath')
       .where('originalPath', 'in', paths)
       .where(indexedByLibraryOrOwner(libraryId))
+      .where((eb) =>
+        eb.or([eb('libraryId', 'is', null), eb('isOffline', '=', false), eb('status', '=', AssetStatus.Deleted)]),
+      )
       .execute();
     const indexed = new Set(existing.map(({ originalPath }) => originalPath));
-    return paths.filter((path) => !indexed.has(path));
+    return [...new Set(paths)].filter((path) => !indexed.has(path));
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
